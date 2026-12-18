@@ -104,6 +104,8 @@ Playback pipeline timings are written as structured events to `logs/performance-
 The HTTP source can only read URLs reachable by the Lavalink host. Discord attachment URLs may expire, so enqueue them shortly after upload.
 The bot rejects local hostnames and IP-literal URLs. Keep Lavalink reachable only by the bot and apply network egress restrictions appropriate to your deployment.
 
+The player channel shows a paginated queue embed beneath the player panel while tracks are queued. Each track shows its duration and requester; use the buttons to browse long queues. The embed is deleted when the queue becomes empty.
+
 Autoplay is best-effort: when the queue ends, the bot searches YouTube using the last track's artist and title and queues the first different result. It is not a curated recommendation feed. Repeat mode replays the current track.
 
 ## Project layout

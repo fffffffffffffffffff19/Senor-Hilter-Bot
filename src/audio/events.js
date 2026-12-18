@@ -1,6 +1,6 @@
 const { guildGet, guildUpdate } = require('../class/guildTemplate');
 const { createLogger, fileName } = require('../class/logger');
-const { resetPlayerPanel, updatePlayerPanel } = require('./playerPanel');
+const { resetPlayerPanel, updatePlayerPanel, updateQueuePanel } = require('./playerPanel');
 
 function registerAudioEvents(client, lavalink) {
     lavalink.on('trackStart', async (player, track, timing = {}) => {
@@ -15,7 +15,7 @@ function registerAudioEvents(client, lavalink) {
         }
 
         try {
-            await updatePlayerPanel(client, player.guildId, track);
+            await updatePlayerPanel(client, player.guildId, track, player);
         } catch (error) {
             createLogger.error(fileName(__filename), error);
         }
@@ -47,6 +47,7 @@ function registerAudioEvents(client, lavalink) {
 
                         if (recommendation) {
                             await player.queue.add(recommendation);
+                            await updateQueuePanel(client, player.guildId, player.queue.tracks);
                             await player.play();
                             resumedWithAutoplay = true;
                             return;

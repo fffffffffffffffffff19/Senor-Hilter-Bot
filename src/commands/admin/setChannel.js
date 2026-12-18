@@ -28,22 +28,26 @@ module.exports = {
         const guildConfig = await guildGet(guildId);
         const oldTextChannel = guildConfig.textChannel;
         const oldWebhookMessage = guildConfig.webhookMessage;
+        const oldQueueMessage = guildConfig.queueMessage;
         // checking if the textchannel on db is the same selected by user
         if (oldTextChannel === channelOption.id) {
             return interaction.reply({ content: 'This channel already as selected', flags: MessageFlags.Ephemeral });
         }
-        // checking if have old bot player message
-        if (oldWebhookMessage) {
-            // checking if the old text channel still exists
-            if (!guildConfig.textChannel || (await guildChannel.cache.get(guildConfig.textChannel))) {
-                const oldChannel = await guildChannel.cache.get(guildConfig.textChannel);
+        if (oldTextChannel || oldWebhookMessage || oldQueueMessage) {
+            const oldChannel = await guildChannel.cache.get(oldTextChannel);
+            if (oldChannel) {
+                for (const messageId of [oldWebhookMessage, oldQueueMessage]) {
+                    if (!messageId) continue;
 
-                await oldChannel.messages.fetch(oldWebhookMessage).then(async (message) => message.delete());
-
-                await guildUpdate({ guildId: guildId, webhookMessage: null });
+                    try {
+                        const message = await oldChannel.messages.fetch(messageId);
+                        await message.delete();
+                    } catch (error) {
+                        if (error.code !== 10008) throw error;
+                    }
+                }
             }
-            // if not will update the db with null
-            await guildUpdate({ guildId: guildId, textChannel: null, webhookMessage: null });
+            await guildUpdate({ guildId, textChannel: null, webhookMessage: null, queueMessage: null });
         }
         // checking if selected channel have webhook
         if (!(await fetchWebhook(channelOption))) await createWebhook(channelOption);

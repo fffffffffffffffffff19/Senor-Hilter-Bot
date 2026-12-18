@@ -138,6 +138,7 @@ test('registers Discord event handlers only once during startup', async () => {
     const lavalink = new EventEmitter();
     const registration = asyncSpy();
     const login = asyncSpy();
+    const addColumn = asyncSpy();
     client.login = login.fn;
     lavalink.sendRawData = async () => undefined;
 
@@ -154,8 +155,18 @@ test('registers Discord event handlers only once during startup', async () => {
                 },
             ],
             ['./class/logger', { createLogger: { error() { }, warn() { } }, fileName: () => 'app.js' }],
-            ['./database/sequelize', { authenticate: async () => undefined }],
-            ['./database/models/guildConfig', { sync: async () => undefined }],
+            ['./database/sequelize', {
+                authenticate: async () => undefined,
+                getQueryInterface: () => ({
+                    describeTable: async () => ({}),
+                    addColumn: addColumn.fn,
+                }),
+            }],
+            ['./database/models/guildConfig', {
+                sync: async () => undefined,
+                getTableName: () => 'guildConfigs',
+                rawAttributes: { queueMessage: { type: 'TEXT' } },
+            }],
             ['./audio/events', registration.fn],
         ].map(([request, exports]) => [resolveFromApp.resolve(request), exports]),
     );
@@ -184,6 +195,7 @@ test('registers Discord event handlers only once during startup', async () => {
         assert.equal(client.listenerCount('raw'), 1);
         assert.equal(login.calls.length, 1);
         assert.equal(registration.calls.length, 1);
+        assert.deepEqual(addColumn.calls[0], ['guildConfigs', 'queueMessage', { type: 'TEXT' }]);
     } finally {
         Module._load = originalLoad;
         delete require.cache[appPath];
@@ -331,6 +343,7 @@ test('play searches and queues a track', async () => {
     const command = loadCommand('music/play.js', {
         '../../main': { lavalink: { getPlayer: () => null, createPlayer: () => player } },
         '../../class/guildTemplate': { guildGet: async () => ({ textChannel: 'music-text' }) },
+        '../../audio/playerPanel': { updateQueuePanel: asyncSpy().fn },
         '../../class/logger': {
             createLogger: { error() { }, metric: (...args) => metrics.push(args) },
             fileName: () => 'play.js',
@@ -561,16 +574,20 @@ test('stop resets playback settings, stops the player, and clears the panel', as
 test('shuffle shuffles the queue and reports success', async () => {
     const shuffle = asyncSpy();
     const notice = asyncSpy();
+    const updateQueuePanel = asyncSpy();
     const { interaction } = makeInteraction();
     const command = loadCommand('music/shuffle.js', {
         '../../audio/controls': { shuffle: shuffle.fn },
-        '../../audio/playerPanel': { sendTemporaryNotice: notice.fn },
-        '../../func/commandErrorHandler': commandErrorHandler({ player: { id: 'player-1' } }),
+        '../../audio/playerPanel': { sendTemporaryNotice: notice.fn, updateQueuePanel: updateQueuePanel.fn },
+        '../../func/commandErrorHandler': commandErrorHandler({
+            player: { id: 'player-1', queue: { tracks: [] } },
+        }),
     });
 
     await command.execute(interaction);
 
     assert.equal(shuffle.calls[0][0].id, 'player-1');
+    assert.deepEqual(updateQueuePanel.calls[0].slice(0, 3), [interaction.client, 'guild-1', []]);
     assert.equal(notice.calls[0][2].content, 'Queue shuffled.');
 });
 

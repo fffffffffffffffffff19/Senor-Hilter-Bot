@@ -18,6 +18,14 @@ async function start() {
 
     await database.authenticate();
     await guildConfigDatabase.sync();
+    const queryInterface = database.getQueryInterface();
+    const tableName = guildConfigDatabase.getTableName();
+    const columns = await queryInterface.describeTable(tableName);
+    if (!columns.queueMessage) {
+        await queryInterface.addColumn(tableName, 'queueMessage', {
+            type: guildConfigDatabase.rawAttributes.queueMessage.type,
+        });
+    }
 
     client.guildConfig = new Collection();
 

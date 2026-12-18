@@ -1,6 +1,6 @@
 const { SlashCommandBuilder } = require('discord.js');
 const { shuffle } = require('../../audio/controls');
-const { sendTemporaryNotice } = require('../../audio/playerPanel');
+const { sendTemporaryNotice, updateQueuePanel } = require('../../audio/playerPanel');
 const commandErrorHandler = require('../../func/commandErrorHandler');
 
 module.exports = {
@@ -10,6 +10,7 @@ module.exports = {
         if (error) return;
 
         await shuffle(player);
+        await updateQueuePanel(interaction.client, interaction.guildId, player.queue.tracks);
         await interaction.deferReply();
         await sendTemporaryNotice(interaction.client, interaction.guildId, {
             content: 'Queue shuffled.',

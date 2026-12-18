@@ -1,9 +1,63 @@
-const { guildGet } = require('../class/guildTemplate');
+const { guildGet, guildUpdate } = require('../class/guildTemplate');
 const { createLogger } = require('../class/logger');
 const playerErrorHandler = require('../func/playerErrorHandler');
 const playerEmbed = require('../assets/embeds/playerEmbed');
 const { row1, row2 } = require('../buttons/creating/playerButtons');
 const trackDetails = require('./trackDetails');
+const { createQueueEmbed } = require('./queueEmbed');
+const queuePanelLocks = new Map();
+
+function isUnknownMessageError(error) {
+    return error.code === 10008;
+}
+
+async function updateQueuePanel(client, guildId, tracks = [], requestedPage = 0) {
+    const { webhook, playerChannel } = await getPanel(client, guildId);
+    const previousOperation = queuePanelLocks.get(guildId) || Promise.resolve();
+    let release;
+    const currentOperation = new Promise((resolve) => {
+        release = resolve;
+    });
+    queuePanelLocks.set(guildId, currentOperation);
+    await previousOperation;
+
+    try {
+        const guildConfig = await guildGet(guildId);
+        let queueMessage = null;
+        if (guildConfig.queueMessage) {
+            try {
+                queueMessage = await playerChannel.messages.fetch(guildConfig.queueMessage);
+            } catch (error) {
+                if (!isUnknownMessageError(error)) throw error;
+            }
+        }
+
+        if (tracks.length === 0) {
+            if (queueMessage) {
+                try {
+                    await queueMessage.delete();
+                } catch (error) {
+                    if (!isUnknownMessageError(error)) throw error;
+                }
+            }
+            if (guildConfig.queueMessage) await guildUpdate({ guildId, queueMessage: null });
+            return null;
+        }
+
+        const payload = createQueueEmbed(tracks, guildId, requestedPage);
+        if (!queueMessage) {
+            queueMessage = await webhook.send(payload);
+            await guildUpdate({ guildId, queueMessage });
+            return payload;
+        }
+
+        await webhook.editMessage(queueMessage.id, payload);
+        return payload;
+    } finally {
+        release();
+        if (queuePanelLocks.get(guildId) === currentOperation) queuePanelLocks.delete(guildId);
+    }
+}
 
 async function getPanel(client, guildId) {
     const guildConfig = await guildGet(guildId);
@@ -19,10 +73,10 @@ async function getPanel(client, guildId) {
     }
 
     const panel = await playerErrorHandler(guildConfig, playerChannel, guildId);
-    return { ...panel, guildConfig };
+    return { ...panel, guildConfig, playerChannel };
 }
 
-async function updatePlayerPanel(client, guildId, track) {
+async function updatePlayerPanel(client, guildId, track, player) {
     const { webhook, playerMessage, guildConfig } = await getPanel(client, guildId);
     await webhook.editMessage(playerMessage, {
         embeds: [
@@ -34,6 +88,7 @@ async function updatePlayerPanel(client, guildId, track) {
             }),
         ],
     });
+    await updateQueuePanel(client, guildId, player?.queue?.tracks || []);
 }
 
 async function resetPlayerPanel(client, guildId) {
@@ -42,6 +97,7 @@ async function resetPlayerPanel(client, guildId) {
         embeds: [playerEmbed()],
         components: [row1, row2],
     });
+    await updateQueuePanel(client, guildId, []);
 }
 
 async function sendTemporaryNotice(client, guildId, payload) {
@@ -55,4 +111,4 @@ async function sendTemporaryNotice(client, guildId, payload) {
     timeout.unref();
 }
 
-module.exports = { getPanel, updatePlayerPanel, resetPlayerPanel, sendTemporaryNotice };
+module.exports = { getPanel, updatePlayerPanel, updateQueuePanel, resetPlayerPanel, sendTemporaryNotice };

@@ -13,12 +13,14 @@ module.exports = (client) => {
     client.on(Events.InteractionCreate, async (interaction) => {
         if (!interaction.isButton()) return;
 
-        if (!interaction.client.buttons.get(interaction.customId)) {
+        const button = interaction.client.buttons.get(interaction.customId) ||
+            (interaction.customId.startsWith('queuePage:') && interaction.client.buttons.get('queuePage'));
+        if (!button) {
             return createLogger.error(`Error for run "${interaction.customId}"`);
         }
 
         try {
-            await interaction.client.buttons.get(interaction.customId).execute(interaction);
+            await button.execute(interaction);
         } catch (error) {
             if (interaction.replied || interaction.deferred) {
                 createLogger.error(fileName(__filename), error);

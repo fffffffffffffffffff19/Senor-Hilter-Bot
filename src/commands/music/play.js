@@ -5,6 +5,7 @@ const { guildGet } = require('../../class/guildTemplate');
 const { createLogger, fileName } = require('../../class/logger');
 const { noSongSearch } = require('../../assets/txt/response');
 const commandErrorHandler = require('../../func/commandErrorHandler');
+const { updateQueuePanel } = require('../../audio/playerPanel');
 
 function getSourceType(query, audioFile) {
     if (audioFile) return 'discord_attachment';
@@ -176,6 +177,8 @@ module.exports = {
                 await player.play();
                 metric({ phase, duration_ms: durationMs(playStartedAt) });
             }
+
+            await updateQueuePanel(interaction.client, guildId, player.queue.tracks);
 
             phase = 'response_edit';
             const responseStartedAt = performance.now();
