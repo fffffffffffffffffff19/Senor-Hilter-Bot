@@ -15,7 +15,7 @@ function pruneOldLogs(directory, retentionDays = 14) {
         const maxAgeMs = retentionDays * 24 * 60 * 60 * 1000;
         const files = readdirSync(directory);
         for (const file of files) {
-            if (!file.endsWith('.log')) continue;
+            if (!file.endsWith('.log') && !/\.log\.\d+$/.test(file)) continue;
             const filePath = resolve(directory, file);
             const stats = statSync(filePath);
             if (now - stats.mtimeMs > maxAgeMs) {

@@ -80,7 +80,10 @@ module.exports = {
             }
 
             const reply = {
-                content: 'The audio service could not process this request.',
+                content:
+                    error.code === 'SPOTIFY_LOOKUP_FAILED'
+                        ? 'Spotify could not read this link. Check the Lavalink logs for details. If they report that an active Premium subscription is required, the Spotify Developer app owner must have Premium; access may take a few hours to update.'
+                        : 'The audio service could not process this request.',
                 flags: MessageFlags.Ephemeral,
             };
             if (interaction.replied || interaction.deferred) {

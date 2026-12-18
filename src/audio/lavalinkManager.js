@@ -1,8 +1,81 @@
 const { EventEmitter } = require('node:events');
 const { Lavalink: DiscordLavalink } = require('discord-lavalink');
 
+const SEARCH_PREFIX = /^(ytsearch|ytmsearch|scsearch|spsearch|dzsearch|amsearch|ymsearch):/i;
+const SPOTIFY_LOCALE_PREFIX = /^(https?:\/\/(?:open\.)?spotify\.com\/)intl-[a-z-]+\//i;
+
+function normalizeQuery(query) {
+    if (typeof query !== 'string' || !query.trim()) {
+        throw new TypeError('A non-empty music query is required.');
+    }
+
+    return query.trim().replace(SPOTIFY_LOCALE_PREFIX, '$1');
+}
+
+function isUrl(query) {
+    return /^https?:\/\//i.test(query);
+}
+
+function isSpotifyUrl(query) {
+    try {
+        const { hostname, protocol } = new URL(query);
+        return (
+            protocol === 'https:' &&
+            ['open.spotify.com', 'spotify.com', 'www.spotify.com'].includes(hostname.toLowerCase())
+        );
+    } catch {
+        return false;
+    }
+}
+
+function isEmptyResult(result) {
+    return (
+        !result ||
+        result.loadType === 'empty' ||
+        (result.loadType === 'search' && Array.isArray(result.data) && result.data.length === 0)
+    );
+}
+
+async function loadTracks(backend, query) {
+    if (isUrl(query) || SEARCH_PREFIX.test(query)) {
+        return backend.loadTracks(query);
+    }
+
+    const result = await backend.tracks(query, 'ytsearch');
+    return isEmptyResult(result) ? backend.tracks(query, 'ytmsearch') : result;
+}
+
+function getTracks(result, query) {
+    if (!result?.loadType) {
+        throw new Error('Lavalink returned an invalid track search result.');
+    }
+
+    if (result.loadType === 'error') {
+        const error = new Error(result.data?.message || 'Lavalink could not load this music request.');
+        if (isSpotifyUrl(query)) error.code = 'SPOTIFY_LOOKUP_FAILED';
+        throw error;
+    }
+
+    switch (result.loadType) {
+        case 'track':
+            return { playlist: false, tracks: [result.data] };
+        case 'search':
+            return { playlist: false, tracks: Array.isArray(result.data) ? result.data : [] };
+        case 'playlist':
+        case 'album':
+            return {
+                playlist: true,
+                tracks: Array.isArray(result.data?.tracks) ? result.data.tracks : [],
+            };
+        case 'empty':
+            return { playlist: false, tracks: [] };
+        default:
+            throw new Error(`Lavalink returned an unsupported load type: ${result.loadType}`);
+    }
+}
+
 function normalizeTrack(rawTrack, requester) {
-    if (!rawTrack) return null;
+    if (!rawTrack?.encoded) return null;
     const info = rawTrack.info || {};
     const trackRequester = requester || rawTrack.requester || info.requester;
     return {
@@ -59,50 +132,11 @@ class Player {
     }
 
     async search({ query }, requester) {
-        try {
-            let result;
-            if (query.startsWith('http://') || query.startsWith('https://')) {
-                result = await this.manager.backend.loadTracks(query);
-            } else if (/^(ytsearch|ytmsearch|scsearch|spsearch|dzsearch|amsearch|ymsearch):/.test(query)) {
-                result = await this.manager.backend.loadTracks(query);
-            } else {
-                result = await this.manager.backend.tracks(query, 'ytsearch');
-                if (
-                    !result ||
-                    result.loadType === 'empty' ||
-                    result.loadType === 'error' ||
-                    (Array.isArray(result.data) && result.data.length === 0)
-                ) {
-                    result = await this.manager.backend.tracks(query, 'ytmsearch');
-                }
-            }
-
-            if (!result || !result.loadType) {
-                return { playlist: false, tracks: [] };
-            }
-
-            if (result.loadType === 'search') {
-                const tracks = (Array.isArray(result.data) ? result.data : [])
-                    .map((t) => normalizeTrack(t, requester))
-                    .filter(Boolean);
-                return { playlist: false, tracks };
-            }
-
-            if (result.loadType === 'playlist') {
-                const list = result.data?.tracks || [];
-                const tracks = list.map((t) => normalizeTrack(t, requester)).filter(Boolean);
-                return { playlist: true, tracks };
-            }
-
-            if (result.loadType === 'track') {
-                const track = normalizeTrack(result.data, requester);
-                return { playlist: false, tracks: track ? [track] : [] };
-            }
-
-            return { playlist: false, tracks: [] };
-        } catch {
-            return { playlist: false, tracks: [] };
-        }
+        const normalizedQuery = normalizeQuery(query);
+        const result = await loadTracks(this.manager.backend, normalizedQuery);
+        const parsedResult = getTracks(result, normalizedQuery);
+        const tracks = parsedResult.tracks.map((track) => normalizeTrack(track, requester)).filter(Boolean);
+        return { playlist: parsedResult.playlist, tracks };
     }
 
     async connect() {

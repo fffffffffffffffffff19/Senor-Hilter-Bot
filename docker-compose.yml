@@ -1,7 +1,16 @@
 services:
+    spotify-tokener:
+        image: ghcr.io/topi314/spotify-tokener:master
+        restart: unless-stopped
+        expose:
+            - "8080"
+
     lavalink:
         image: ghcr.io/lavalink-devs/lavalink:4
         restart: unless-stopped
+        depends_on:
+            spotify-tokener:
+                condition: service_started
         environment:
             SERVER_PORT: 2333
             LAVALINK_PASSWORD: ${LAVALINK_PASSWORD:?Set LAVALINK_PASSWORD in .env}

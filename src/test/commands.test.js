@@ -356,6 +356,36 @@ test('play rejects a request without a search term or attachment', async () => {
     assert.match(calls.reply[0].content, /Provide either/);
 });
 
+test('play explains Spotify Premium access errors', async () => {
+    const spotifyError = new Error('Something went wrong while looking up the track.');
+    spotifyError.code = 'SPOTIFY_LOOKUP_FAILED';
+    const player = {
+        voiceChannelId: 'voice-1',
+        search: async () => {
+            throw spotifyError;
+        },
+        destroy: asyncSpy().fn,
+    };
+    const { interaction, calls } = makeInteraction({
+        options: {
+            getString: () => 'https://open.spotify.com/track/4wYCZ6QS5EClBXqjakTieR',
+            getAttachment: () => null,
+        },
+    });
+    const command = loadCommand('music/play.js', {
+        '../../main': { lavalink: { getPlayer: () => null, createPlayer: () => player } },
+        '../../class/guildTemplate': { guildGet: async () => ({}) },
+        '../../class/logger': { createLogger: { error() { } }, fileName: () => 'play.js' },
+        '../../func/commandErrorHandler': commandErrorHandler(),
+        '../../assets/txt/response': { noSongSearch: 'No result.' },
+    });
+
+    await command.execute(interaction);
+
+    assert.match(calls.reply[0].content, /Lavalink logs/);
+    assert.match(calls.reply[0].content, /Premium/);
+});
+
 test('pause pauses playback and updates the guild state', async () => {
     const pause = asyncSpy();
     const guildUpdate = asyncSpy();
@@ -664,4 +694,126 @@ test('setchannel rejects non-text channels', async () => {
 
     assert.equal(calls.reply[0].flags, MessageFlags.Ephemeral);
     assert.match(calls.reply[0].content, /only text channel/);
+});
+
+test('lavalinkManager normalizes localized Spotify URLs and parses playlist and track results', async () => {
+    const LavalinkManager = require('../audio/lavalinkManager');
+    const dummyClient = {
+        guilds: { cache: new Map() },
+        ws: { on() { } },
+    };
+    const manager = new LavalinkManager(dummyClient, { password: 'test', host: '127.0.0.1', port: 2333 });
+
+    let requestedQuery = null;
+    manager.backend.loadTracks = async (q) => {
+        requestedQuery = q;
+        if (q.includes('album')) {
+            return {
+                loadType: 'playlist',
+                data: {
+                    tracks: [
+                        { encoded: 'enc-1', info: { title: 'Track 1', author: 'Artist' } },
+                        { encoded: 'enc-2', info: { title: 'Track 2', author: 'Artist' } },
+                    ],
+                },
+            };
+        }
+        return {
+            loadType: 'track',
+            data: { encoded: 'enc-single', info: { title: 'Single Track', author: 'Artist' } },
+        };
+    };
+
+    const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
+
+    const albumResult = await player.search(
+        { query: 'https://open.spotify.com/intl-pt/album/4LH4d3cOWNNXdsqFd4Bw1v?si=123' },
+        { id: 'user-1' },
+    );
+    assert.equal(requestedQuery, 'https://open.spotify.com/album/4LH4d3cOWNNXdsqFd4Bw1v?si=123');
+    assert.equal(albumResult.playlist, true);
+    assert.equal(albumResult.tracks.length, 2);
+    assert.equal(albumResult.tracks[0].info.title, 'Track 1');
+    assert.equal(albumResult.tracks[0].requester.id, 'user-1');
+
+    const trackResult = await player.search(
+        { query: 'https://open.spotify.com/intl-es/track/7qiZfU4dY1lWllzX7mPBI3' },
+        { id: 'user-2' },
+    );
+    assert.equal(requestedQuery, 'https://open.spotify.com/track/7qiZfU4dY1lWllzX7mPBI3');
+    assert.equal(trackResult.playlist, false);
+    assert.equal(trackResult.tracks.length, 1);
+    assert.equal(trackResult.tracks[0].info.title, 'Single Track');
+    assert.equal(trackResult.tracks[0].requester.id, 'user-2');
+});
+
+test('lavalinkManager loads every supported direct URL without turning service errors into empty results', async () => {
+    const LavalinkManager = require('../audio/lavalinkManager');
+    const manager = new LavalinkManager(
+        { guilds: { cache: new Map() }, ws: { on() { } } },
+        { password: 'test', host: '127.0.0.1', port: 2333 },
+    );
+    const urls = [
+        'https://www.youtube.com/watch?v=video',
+        'https://soundcloud.com/artist/track',
+        'https://artist.bandcamp.com/track/song',
+        'https://www.twitch.tv/channel',
+        'https://vimeo.com/123456',
+        'https://cdn.example.com/audio.mp3',
+        'https://open.spotify.com/track/track-id',
+    ];
+    const requestedUrls = [];
+
+    manager.backend.loadTracks = async (url) => {
+        requestedUrls.push(url);
+        return {
+            loadType: 'track',
+            data: { encoded: 'encoded-track', info: { title: 'Track' } },
+        };
+    };
+
+    const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
+    for (const url of urls) {
+        const result = await player.search({ query: url });
+        assert.equal(result.tracks.length, 1);
+    }
+    assert.deepEqual(requestedUrls, urls);
+
+    manager.backend.loadTracks = async () => ({
+        loadType: 'error',
+        data: { message: 'Spotify credentials are invalid.' },
+    });
+    await assert.rejects(
+        player.search({ query: 'https://open.spotify.com/track/track-id' }),
+        {
+            code: 'SPOTIFY_LOOKUP_FAILED',
+            message: /Spotify credentials are invalid/,
+        },
+    );
+});
+
+test('lavalinkManager falls back from an empty YouTube search and propagates Lavalink errors', async () => {
+    const LavalinkManager = require('../audio/lavalinkManager');
+    const manager = new LavalinkManager(
+        { guilds: { cache: new Map() }, ws: { on() { } } },
+        { password: 'test', host: '127.0.0.1', port: 2333 },
+    );
+    const searches = [];
+    manager.backend.tracks = async (query, source) => {
+        searches.push(source);
+        return source === 'ytsearch'
+            ? { loadType: 'search', data: [] }
+            : { loadType: 'search', data: [{ encoded: 'encoded-track', info: { title: query } }] };
+    };
+
+    const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
+    const result = await player.search({ query: '  artist - song  ' });
+    assert.deepEqual(searches, ['ytsearch', 'ytmsearch']);
+    assert.equal(result.tracks[0].info.title, 'artist - song');
+
+    manager.backend.tracks = async () => ({
+        loadType: 'error',
+        data: { message: 'Search service unavailable.' },
+    });
+    await assert.rejects(player.search({ query: 'another song' }), /Search service unavailable/);
 });

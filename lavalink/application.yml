@@ -22,6 +22,7 @@ lavalink:
           repository: "https://maven.lavalink.dev/snapshots"
           snapshot: true
         - dependency: "com.github.topi314.lavasrc:lavasrc-plugin:4.8.3"
+          repository: "https://maven.lavalink.dev/releases"
           snapshot: false
 
 plugins:
@@ -45,7 +46,9 @@ plugins:
     lavasrc:
         providers:
             - "ytsearch:\"%ISRC%\""
+            - "ytmsearch:%QUERY%"
             - "ytsearch:%QUERY%"
+            - "scsearch:%QUERY%"
         sources:
             spotify: true
             applemusic: false
@@ -61,3 +64,8 @@ plugins:
         spotify:
             clientId: "${SPOTIFY_CLIENT_ID:}"
             clientSecret: "${SPOTIFY_CLIENT_SECRET:}"
+            countryCode: "US"
+            playlistLoadLimit: 6
+            albumLoadLimit: 6
+            preferPartnerApi: true
+            customTokenEndpoint: "http://spotify-tokener:8080/api/token"

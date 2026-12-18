@@ -26,7 +26,7 @@ A modular Discord music bot using Discord.js and Lavalink v4. Lavalink runs as a
    docker compose up -d lavalink
    ```
 
-   The provided [Lavalink configuration](./lavalink/application.yml) enables YouTube, SoundCloud, Bandcamp, Vimeo, Twitch, and HTTP sources. Spotify links are resolved to metadata and matched to playable YouTube tracks; Spotify does not provide playback through Lavalink.
+   The provided [Lavalink configuration](./lavalink/application.yml) enables YouTube, SoundCloud, Bandcamp, Vimeo, Twitch, and HTTP sources. LavaSrc uses the official `spotify-tokener` helper to get Spotify's anonymous web token, tries the Partner API first for link metadata, then mirrors tracks to YouTube/YouTube Music and SoundCloud; Spotify itself does not provide playback through Lavalink. The helper is private to the Compose network and its port is not published to the host. If LavaSrc falls back to Spotify's Web API and logs say an active Premium subscription is required, the Spotify Developer app owner needs Premium, and access may take a few hours to update after activation.
 
 4. **Authenticate YouTube (Required):**
    YouTube enforces anti-bot verification (`Sign in to confirm you’re not a bot` / `This video requires login`) on automated clients and servers. To enable smooth playback across all YouTube tracks, perform the one-time OAuth device authorization:
