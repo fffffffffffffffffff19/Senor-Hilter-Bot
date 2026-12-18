@@ -1,8 +1,12 @@
 const { EventEmitter } = require('node:events');
+const { performance } = require('node:perf_hooks');
 const { Lavalink: DiscordLavalink } = require('discord-lavalink');
 
 const SEARCH_PREFIX = /^(ytsearch|ytmsearch|scsearch|spsearch|dzsearch|amsearch|ymsearch):/i;
 const SPOTIFY_LOCALE_PREFIX = /^(https?:\/\/(?:open\.)?spotify\.com\/)intl-[a-z-]+\//i;
+const SPOTIFY_PLAYLIST_CACHE_TTL_MS = 5 * 60 * 1000;
+const SPOTIFY_PLAYLIST_CACHE_MAX_ENTRIES = 4;
+const SPOTIFY_PLAYLIST_CACHE_MAX_TRACKS = 250;
 
 function normalizeQuery(query) {
     if (typeof query !== 'string' || !query.trim()) {
@@ -10,6 +14,63 @@ function normalizeQuery(query) {
     }
 
     return query.trim().replace(SPOTIFY_LOCALE_PREFIX, '$1');
+}
+
+function getSpotifyPlaylistCacheKey(query) {
+    try {
+        const url = new URL(query);
+        const match = url.hostname === 'open.spotify.com' && url.pathname.match(/^\/playlist\/([a-zA-Z0-9]+)\/?$/);
+        return match ? `spotify:playlist:${match[1]}` : null;
+    } catch {
+        return null;
+    }
+}
+
+function getCachedSpotifyPlaylist(manager, key, requester) {
+    if (!key) return null;
+
+    const cached = manager.spotifyPlaylistCache.get(key);
+    if (!cached) return null;
+    if (cached.expiresAt <= Date.now()) {
+        manager.spotifyPlaylistCache.delete(key);
+        return null;
+    }
+
+    manager.spotifyPlaylistCache.delete(key);
+    manager.spotifyPlaylistCache.set(key, cached);
+    return cached.tracks.map((track) => normalizeTrack(track, requester)).filter(Boolean);
+}
+
+function cacheSpotifyPlaylist(manager, key, tracks) {
+    if (
+        !key ||
+        tracks.length === 0 ||
+        tracks.length > SPOTIFY_PLAYLIST_CACHE_MAX_TRACKS ||
+        !tracks.every((track) => track.info.sourceName === 'spotify')
+    ) {
+        return;
+    }
+
+    manager.spotifyPlaylistCache.delete(key);
+    let cachedTrackCount = [...manager.spotifyPlaylistCache.values()].reduce(
+        (total, entry) => total + entry.tracks.length,
+        0,
+    );
+    while (
+        manager.spotifyPlaylistCache.size >= SPOTIFY_PLAYLIST_CACHE_MAX_ENTRIES ||
+        cachedTrackCount + tracks.length > SPOTIFY_PLAYLIST_CACHE_MAX_TRACKS
+    ) {
+        const oldestKey = manager.spotifyPlaylistCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        const oldest = manager.spotifyPlaylistCache.get(oldestKey);
+        cachedTrackCount -= oldest.tracks.length;
+        manager.spotifyPlaylistCache.delete(oldestKey);
+    }
+
+    manager.spotifyPlaylistCache.set(key, {
+        tracks,
+        expiresAt: Date.now() + SPOTIFY_PLAYLIST_CACHE_TTL_MS,
+    });
 }
 
 function isUrl(query) {
@@ -133,10 +194,17 @@ class Player {
 
     async search({ query }, requester) {
         const normalizedQuery = normalizeQuery(query);
+        const cacheKey = getSpotifyPlaylistCacheKey(normalizedQuery);
+        const cachedTracks = getCachedSpotifyPlaylist(this.manager, cacheKey, requester);
+        if (cachedTracks) {
+            return { playlist: true, tracks: cachedTracks, cacheHit: true };
+        }
+
         const result = await loadTracks(this.manager.backend, normalizedQuery);
         const parsedResult = getTracks(result, normalizedQuery);
         const tracks = parsedResult.tracks.map((track) => normalizeTrack(track, requester)).filter(Boolean);
-        return { playlist: parsedResult.playlist, tracks };
+        if (parsedResult.playlist) cacheSpotifyPlaylist(this.manager, cacheKey, tracks);
+        return { playlist: parsedResult.playlist, tracks, cacheHit: false };
     }
 
     async connect() {
@@ -192,6 +260,7 @@ class Player {
         }
 
         const trackToPlay = this.queue.current;
+        trackToPlay.playRequestedAt = performance.now();
         await this.manager.backend.play(this.guildId, trackToPlay.encoded, {
             volume: this.volume,
             paused: false,
@@ -269,6 +338,7 @@ class LavalinkManager extends EventEmitter {
         this.client = client;
         this.options = options;
         this.players = new Map();
+        this.spotifyPlaylistCache = new Map();
 
         const protocol = options.secure ? 'https' : 'http';
         const host = options.host || '127.0.0.1';
@@ -303,7 +373,23 @@ class LavalinkManager extends EventEmitter {
             player.playing = true;
             player.paused = false;
             const track = player.queue.current || normalizeTrack(payload.track);
-            this.emit('trackStart', player, track);
+            const trackStartedAt = performance.now();
+            this.emit('trackStart', player, track, {
+                requestId: track?.requestTraceId,
+                requestToTrackStartMs:
+                    track?.requestStartedAt === undefined
+                        ? null
+                        : Math.round((trackStartedAt - track.requestStartedAt) * 10) / 10,
+                queueWaitMs:
+                    track?.enqueuedAt === undefined
+                        ? null
+                        : Math.round((trackStartedAt - track.enqueuedAt) * 10) / 10,
+                playRequestToTrackStartMs:
+                    track?.playRequestedAt === undefined
+                        ? null
+                        : Math.round((trackStartedAt - track.playRequestedAt) * 10) / 10,
+                source: track?.info?.sourceName || 'unknown',
+            });
         });
 
         this.backend.on('trackEnd', async (payload) => {

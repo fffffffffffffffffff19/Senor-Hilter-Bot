@@ -92,6 +92,8 @@ The command tests exercise all registered slash commands without connecting to D
 
 Semantic Release runs on pushes to `main`. Use Conventional Commits (for example, `fix(play): defer Spotify playlist replies` or `feat: add a playback option`) so it can select the next SemVer version automatically. The workflow runs lint and tests before release; qualifying commits update `package.json`, create a Git tag, and publish GitHub release notes. Do not manually bump the version.
 
+Playback pipeline timings are written as structured events to `logs/performance-<date>.log`. They record acknowledgement, validation, metadata loading, queue insertion, voice connection, Lavalink play request, and track start without logging search text or URLs. A small in-process cache retains up to 250 Spotify playlist metadata tracks across four playlists for five minutes; audio URLs are not cached.
+
 ## Supported playback input
 
 - YouTube URLs, video IDs, and text searches

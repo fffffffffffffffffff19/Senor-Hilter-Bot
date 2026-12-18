@@ -3,7 +3,17 @@ const { createLogger, fileName } = require('../class/logger');
 const { resetPlayerPanel, updatePlayerPanel } = require('./playerPanel');
 
 function registerAudioEvents(client, lavalink) {
-    lavalink.on('trackStart', async (player, track) => {
+    lavalink.on('trackStart', async (player, track, timing = {}) => {
+        if (timing.requestId) {
+            createLogger.metric('playback_track_start', {
+                request_id: timing.requestId,
+                source: timing.source,
+                request_to_track_start_ms: timing.requestToTrackStartMs,
+                queue_wait_ms: timing.queueWaitMs,
+                play_request_to_track_start_ms: timing.playRequestToTrackStartMs,
+            });
+        }
+
         try {
             await updatePlayerPanel(client, player.guildId, track);
         } catch (error) {

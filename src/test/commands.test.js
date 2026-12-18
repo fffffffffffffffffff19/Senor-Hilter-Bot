@@ -67,6 +67,7 @@ function makeInteraction(overrides = {}) {
         deleteReply: [],
     };
     const interaction = {
+        id: 'interaction-1',
         guildId: 'guild-1',
         channelId: 'text-channel-1',
         user: { id: 'user-1' },
@@ -308,6 +309,7 @@ test('play searches and queues a track', async () => {
     const track = { info: { title: 'Test track' } };
     const queueAdd = asyncSpy();
     const play = asyncSpy();
+    const metrics = [];
     const { interaction, calls } = makeInteraction({
         options: {
             getString: () => 'Test track',
@@ -329,7 +331,10 @@ test('play searches and queues a track', async () => {
     const command = loadCommand('music/play.js', {
         '../../main': { lavalink: { getPlayer: () => null, createPlayer: () => player } },
         '../../class/guildTemplate': { guildGet: async () => ({ textChannel: 'music-text' }) },
-        '../../class/logger': { createLogger: { error() { } }, fileName: () => 'play.js' },
+        '../../class/logger': {
+            createLogger: { error() { }, metric: (...args) => metrics.push(args) },
+            fileName: () => 'play.js',
+        },
         '../../func/commandErrorHandler': commandErrorHandler(),
         '../../assets/txt/response': { noSongSearch: 'No result.' },
     });
@@ -341,6 +346,8 @@ test('play searches and queues a track', async () => {
     assert.equal(play.calls.length, 1);
     assert.equal(calls.deferReply.length, 1);
     assert.match(calls.editReply[0].content, /Added 1 track/);
+    assert.equal(track.requestTraceId, interaction.id);
+    assert.ok(metrics.some(([event, fields]) => event === 'play_pipeline' && fields.phase === 'metadata_load'));
 });
 
 test('play rejects a request without a search term or attachment', async () => {
@@ -349,7 +356,7 @@ test('play rejects a request without a search term or attachment', async () => {
     const command = loadCommand('music/play.js', {
         '../../main': { lavalink: { getPlayer: () => null, createPlayer: createPlayer.fn } },
         '../../class/guildTemplate': { guildGet: async () => ({}) },
-        '../../class/logger': { createLogger: { error() { } }, fileName: () => 'play.js' },
+        '../../class/logger': { createLogger: { error() { }, metric() { } }, fileName: () => 'play.js' },
         '../../func/commandErrorHandler': commandErrorHandler(),
         '../../assets/txt/response': { noSongSearch: 'No result.' },
     });
@@ -380,7 +387,7 @@ test('play explains Spotify Premium access errors', async () => {
     const command = loadCommand('music/play.js', {
         '../../main': { lavalink: { getPlayer: () => null, createPlayer: () => player } },
         '../../class/guildTemplate': { guildGet: async () => ({}) },
-        '../../class/logger': { createLogger: { error() { } }, fileName: () => 'play.js' },
+        '../../class/logger': { createLogger: { error() { }, metric() { } }, fileName: () => 'play.js' },
         '../../func/commandErrorHandler': commandErrorHandler(),
         '../../assets/txt/response': { noSongSearch: 'No result.' },
     });
@@ -779,6 +786,55 @@ test('lavalinkManager normalizes localized Spotify URLs and parses playlist and 
     assert.equal(trackResult.tracks[0].requester.id, 'user-2');
 });
 
+test('lavalinkManager caches bounded Spotify playlist metadata and reapplies the requester', async () => {
+    const LavalinkManager = require('../audio/lavalinkManager');
+    const manager = new LavalinkManager(
+        { guilds: { cache: new Map() }, ws: { on() { } } },
+        { password: 'test', host: '127.0.0.1', port: 2333 },
+    );
+    let loads = 0;
+    manager.backend.loadTracks = async () => {
+        loads += 1;
+        return {
+            loadType: 'playlist',
+            data: {
+                tracks: Array.from({ length: 64 }, (_, index) => ({
+                    encoded: `spotify-track-${index}`,
+                    info: { title: `Cached track ${index}`, sourceName: 'spotify' },
+                })),
+            },
+        };
+    };
+
+    const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
+    const first = await player.search(
+        { query: 'https://open.spotify.com/playlist/playlistid123?si=first' },
+        { id: 'user-1' },
+    );
+    const second = await player.search(
+        { query: 'https://open.spotify.com/playlist/playlistid123?si=second' },
+        { id: 'user-2' },
+    );
+
+    assert.equal(loads, 1);
+    assert.equal(first.cacheHit, false);
+    assert.equal(second.cacheHit, true);
+    assert.equal(second.tracks[0].requester.id, 'user-2');
+
+    for (let index = 2; index < 7; index += 1) {
+        await player.search({
+            query: `https://open.spotify.com/playlist/playlistid${index}`,
+        });
+    }
+
+    const cachedTrackCount = [...manager.spotifyPlaylistCache.values()].reduce(
+        (total, entry) => total + entry.tracks.length,
+        0,
+    );
+    assert.ok(manager.spotifyPlaylistCache.size <= 4);
+    assert.ok(cachedTrackCount <= 250);
+});
+
 test('lavalinkManager loads every supported direct URL without turning service errors into empty results', async () => {
     const LavalinkManager = require('../audio/lavalinkManager');
     const manager = new LavalinkManager(
@@ -848,4 +904,39 @@ test('lavalinkManager falls back from an empty YouTube search and propagates Lav
         data: { message: 'Search service unavailable.' },
     });
     await assert.rejects(player.search({ query: 'another song' }), /Search service unavailable/);
+});
+
+test('lavalinkManager reports queue and play timing when a track starts', () => {
+    const { performance } = require('node:perf_hooks');
+    const LavalinkManager = require('../audio/lavalinkManager');
+    const manager = new LavalinkManager(
+        { guilds: { cache: new Map() }, ws: { on() { } } },
+        { password: 'test', host: '127.0.0.1', port: 2333 },
+    );
+    const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
+    player.queue.current = {
+        encoded: 'encoded-track',
+        info: { title: 'Track', sourceName: 'spotify' },
+        requestTraceId: 'trace-test',
+        requestStartedAt: performance.now() - 30,
+        enqueuedAt: performance.now() - 20,
+        playRequestedAt: performance.now() - 10,
+    };
+
+    let started;
+    manager.on('trackStart', (eventPlayer, track, timing) => {
+        started = { eventPlayer, track, timing };
+    });
+    manager.backend.emit('trackStart', {
+        guildId: 'guild-test',
+        track: { encoded: 'encoded-track', info: { title: 'Track' } },
+    });
+
+    assert.equal(started.eventPlayer, player);
+    assert.equal(started.track, player.queue.current);
+    assert.equal(started.timing.requestId, 'trace-test');
+    assert.ok(started.timing.requestToTrackStartMs >= 30);
+    assert.ok(started.timing.queueWaitMs >= 20);
+    assert.ok(started.timing.playRequestToTrackStartMs >= 10);
+    assert.equal(started.timing.source, 'spotify');
 });

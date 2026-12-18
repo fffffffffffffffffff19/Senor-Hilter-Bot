@@ -8,6 +8,7 @@ const logDirectory = resolve(process.cwd(), 'logs');
 mkdirSync(logDirectory, { recursive: true });
 
 const maxFiles = process.env.LOG_MAX_FILES || '14d';
+const infoOnly = format((info) => (info[Symbol.for('level')] === 'info' ? info : false));
 
 function pruneOldLogs(directory, retentionDays = 14) {
     try {
@@ -41,6 +42,10 @@ const logger = createLogger({
     ),
     transports: [
         new transports.Console({ level: 'error' }),
+        new transports.Console({
+            format: format.combine(infoOnly(), format.uncolorize()),
+            level: 'info',
+        }),
         new transports.DailyRotateFile({
             format: format.uncolorize(),
             level: 'error',
@@ -58,6 +63,15 @@ const logger = createLogger({
             maxSize: '5m',
             maxFiles,
             auditFile: resolve(logDirectory, '.audit.json'),
+        }),
+        new transports.DailyRotateFile({
+            format: format.combine(infoOnly(), format.uncolorize()),
+            level: 'info',
+            filename: resolve(logDirectory, 'performance-%DATE%.log'),
+            datePattern: 'DD-MM-YYYY',
+            maxSize: '5m',
+            maxFiles,
+            auditFile: resolve(logDirectory, '.performance-audit.json'),
         }),
     ],
 });
@@ -77,6 +91,7 @@ module.exports = {
     createLogger: {
         error: (...args) => logger.error(formatMessage(args)),
         warn: (...args) => logger.warn(formatMessage(args)),
+        metric: (event, fields = {}) => logger.info(JSON.stringify({ event, ...fields })),
     },
     fileName: (filePath) => `[${filePath.split(/[\\/]/).find((file) => file.endsWith('.js'))}] -`,
 };
