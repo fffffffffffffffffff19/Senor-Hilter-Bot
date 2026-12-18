@@ -5,7 +5,14 @@ const { needVoiceChannel, noQueue, noGuildOnDB } = require('../assets/txt/respon
 
 module.exports = async (interaction, playCommand = false) => {
     const replyWithError = async (content) => {
-        await interaction.reply({ content, flags: MessageFlags.Ephemeral });
+        const reply = { content, flags: MessageFlags.Ephemeral };
+        if (interaction.deferred) {
+            await interaction.editReply({ content });
+        } else if (interaction.replied) {
+            await interaction.followUp(reply);
+        } else {
+            await interaction.reply(reply);
+        }
         return { error: true };
     };
 

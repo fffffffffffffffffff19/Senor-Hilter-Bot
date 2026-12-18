@@ -16,6 +16,8 @@ module.exports = {
             option.setName('file').setDescription('Audio file to play').setRequired(false),
         ),
     async execute(interaction) {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
         const { guildId, voiceChannel, error } = await commandErrorHandler(interaction, true);
         if (error) return;
 
@@ -23,10 +25,7 @@ module.exports = {
         const searchQuery = interaction.options.getString('music');
         const audioFile = interaction.options.getAttachment('file');
         if (Boolean(searchQuery) === Boolean(audioFile)) {
-            return interaction.reply({
-                content: 'Provide either a search term/URL or one audio file.',
-                flags: MessageFlags.Ephemeral,
-            });
+            return interaction.editReply({ content: 'Provide either a search term/URL or one audio file.' });
         }
 
         const query = audioFile?.url || searchQuery;
@@ -35,10 +34,7 @@ module.exports = {
 
         try {
             if (player && player.voiceChannelId !== voiceChannel.id && player.playing) {
-                return interaction.reply({
-                    content: 'I am already playing in a different voice channel.',
-                    flags: MessageFlags.Ephemeral,
-                });
+                return interaction.editReply({ content: 'I am already playing in a different voice channel.' });
             }
 
             player = lavalink.createPlayer({
@@ -56,7 +52,7 @@ module.exports = {
             const result = await player.search({ query }, interaction.user);
             if (!result.tracks.length) {
                 if (!existingPlayer) await player.destroy('empty search result');
-                return interaction.reply({ content: noSongSearch, flags: MessageFlags.Ephemeral });
+                return interaction.editReply({ content: noSongSearch });
             }
 
             const tracksToAdd = result.playlist ? result.tracks : [result.tracks[0]];
@@ -65,9 +61,8 @@ module.exports = {
             if (!player.playing && !player.paused) await player.play();
 
             const addedCount = tracksToAdd.length;
-            await interaction.reply({
+            await interaction.editReply({
                 content: `Added ${addedCount} track${addedCount === 1 ? '' : 's'} to the queue.`,
-                flags: MessageFlags.Ephemeral,
             });
         } catch (error) {
             createLogger.error(fileName(__filename), error);
@@ -79,18 +74,12 @@ module.exports = {
                 }
             }
 
-            const reply = {
+            await interaction.editReply({
                 content:
                     error.code === 'SPOTIFY_LOOKUP_FAILED'
                         ? 'Spotify could not read this link. Check the Lavalink logs for details. If they report that an active Premium subscription is required, the Spotify Developer app owner must have Premium; access may take a few hours to update.'
                         : 'The audio service could not process this request.',
-                flags: MessageFlags.Ephemeral,
-            };
-            if (interaction.replied || interaction.deferred) {
-                await interaction.followUp(reply);
-            } else {
-                await interaction.reply(reply);
-            }
+            });
         }
     },
 };

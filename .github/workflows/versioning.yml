@@ -30,6 +30,11 @@ jobs:
             - name: Install dependencies
               run: yarn install --frozen-lockfile
 
+            - name: Validate code
+              run: |
+                  yarn lint
+                  yarn test
+
             - name: Analyze commits and publish release
               run: yarn release
               env:

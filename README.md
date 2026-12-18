@@ -88,6 +88,10 @@ yarn lint
 
 The command tests exercise all registered slash commands without connecting to Discord or Lavalink.
 
+## Versioning and releases
+
+Semantic Release runs on pushes to `main`. Use Conventional Commits (for example, `fix(play): defer Spotify playlist replies` or `feat: add a playback option`) so it can select the next SemVer version automatically. The workflow runs lint and tests before release; qualifying commits update `package.json`, create a Git tag, and publish GitHub release notes. Do not manually bump the version.
+
 ## Supported playback input
 
 - YouTube URLs, video IDs, and text searches

@@ -308,21 +308,24 @@ test('play searches and queues a track', async () => {
     const track = { info: { title: 'Test track' } };
     const queueAdd = asyncSpy();
     const play = asyncSpy();
-    const player = {
-        voiceChannelId: 'voice-1',
-        connected: true,
-        playing: false,
-        paused: false,
-        queue: { add: queueAdd.fn },
-        search: asyncSpy(async () => ({ tracks: [track] })).fn,
-        play: play.fn,
-    };
     const { interaction, calls } = makeInteraction({
         options: {
             getString: () => 'Test track',
             getAttachment: () => null,
         },
     });
+    const player = {
+        voiceChannelId: 'voice-1',
+        connected: true,
+        playing: false,
+        paused: false,
+        queue: { add: queueAdd.fn },
+        search: asyncSpy(async () => {
+            assert.equal(interaction.deferred, true);
+            return { tracks: [track] };
+        }).fn,
+        play: play.fn,
+    };
     const command = loadCommand('music/play.js', {
         '../../main': { lavalink: { getPlayer: () => null, createPlayer: () => player } },
         '../../class/guildTemplate': { guildGet: async () => ({ textChannel: 'music-text' }) },
@@ -336,7 +339,8 @@ test('play searches and queues a track', async () => {
     assert.equal(queueAdd.calls.length, 1);
     assert.deepEqual(queueAdd.calls[0][0], [track]);
     assert.equal(play.calls.length, 1);
-    assert.match(calls.reply[0].content, /Added 1 track/);
+    assert.equal(calls.deferReply.length, 1);
+    assert.match(calls.editReply[0].content, /Added 1 track/);
 });
 
 test('play rejects a request without a search term or attachment', async () => {
@@ -353,7 +357,8 @@ test('play rejects a request without a search term or attachment', async () => {
     await command.execute(interaction);
 
     assert.equal(createPlayer.calls.length, 0);
-    assert.match(calls.reply[0].content, /Provide either/);
+    assert.equal(calls.deferReply.length, 1);
+    assert.match(calls.editReply[0].content, /Provide either/);
 });
 
 test('play explains Spotify Premium access errors', async () => {
@@ -382,8 +387,35 @@ test('play explains Spotify Premium access errors', async () => {
 
     await command.execute(interaction);
 
-    assert.match(calls.reply[0].content, /Lavalink logs/);
-    assert.match(calls.reply[0].content, /Premium/);
+    assert.equal(calls.deferReply.length, 1);
+    assert.match(calls.editReply[0].content, /Lavalink logs/);
+    assert.match(calls.editReply[0].content, /Premium/);
+});
+
+test('commandErrorHandler edits an already deferred validation response', async () => {
+    const { interaction, calls } = makeInteraction({
+        guild: {
+            members: {
+                fetch: async () => ({ voice: { channel: null } }),
+            },
+        },
+        deferred: true,
+    });
+    const handler = loadModule(path.resolve(__dirname, '../func/commandErrorHandler.js'), {
+        '../main': { lavalink: { getPlayer: () => null } },
+        '../class/guildTemplate': { guildFetch: async () => true },
+        '../assets/txt/response': {
+            needVoiceChannel: 'Join a voice channel.',
+            noQueue: 'Queue is empty.',
+            noGuildOnDB: 'Guild is not configured.',
+        },
+    });
+
+    const result = await handler(interaction, true);
+
+    assert.equal(result.error, true);
+    assert.equal(calls.reply.length, 0);
+    assert.equal(calls.editReply[0].content, 'Join a voice channel.');
 });
 
 test('pause pauses playback and updates the guild state', async () => {
