@@ -1,7 +1,8 @@
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } = require('discord.js');
 const { color } = require('../../config');
 
-const QUEUE_PAGE_SIZE = 10;
+const QUEUE_PAGE_SIZE = 7;
+const MAX_TRACK_TITLE_CHARS = 40;
 
 function formatDuration(milliseconds, isStream) {
     if (isStream) return 'AO VIVO';
@@ -17,16 +18,12 @@ function formatDuration(milliseconds, isStream) {
     return `${seconds}s`;
 }
 
-function escapeMarkdown(value) {
-    return value.replace(/[\\`*_{}\x5B\x5D()#+.!|>~-]/g, '\\$&');
-}
-
 function getRequester(track) {
     const requester = track?.info?.requester || track?.requester;
     if (requester?.id) return `<@${requester.id}>`;
 
     const name = requester?.displayName || requester?.username || requester?.tag;
-    return name ? escapeMarkdown(name) : 'Desconhecido';
+    return name ? String(name).replace(/\s+/g, ' ').trim() : 'Desconhecido';
 }
 
 function createQueueEmbed(tracks = [], guildId, requestedPage = 0) {
@@ -38,11 +35,21 @@ function createQueueEmbed(tracks = [], guildId, requestedPage = 0) {
         ? pageTracks
               .map((track, index) => {
                   const info = track?.info || {};
-                  const title = escapeMarkdown((info.title || 'Música sem título').slice(0, 100));
+                  const rawTitle =
+                      String(info.title || '')
+                          .replace(/\s+/g, ' ')
+                          .replaceAll('[', '')
+                          .replaceAll(']', '')
+                          .trim() || 'Música sem título';
+                  const titleCharacters = Array.from(rawTitle);
+                  const title =
+                      titleCharacters.length > MAX_TRACK_TITLE_CHARS
+                          ? `${titleCharacters.slice(0, MAX_TRACK_TITLE_CHARS - 1).join('')}…`
+                          : rawTitle;
                   const uri = info.uri;
                   const safeUri =
                       typeof uri === 'string' && /^https?:\/\//i.test(uri)
-                          ? uri.replace(/[\\()]/g, '\\$&')
+                          ? uri.replace(/[()]/g, (character) => (character === '(' ? '%28' : '%29'))
                           : null;
                   const linkedTitle = safeUri ? `[${title}](${safeUri})` : title;
                   const duration = formatDuration(info.length, info.isStream);
@@ -78,4 +85,4 @@ function createQueueEmbed(tracks = [], guildId, requestedPage = 0) {
     return { embeds: [embed], components: [components] };
 }
 
-module.exports = { QUEUE_PAGE_SIZE, createQueueEmbed };
+module.exports = { MAX_TRACK_TITLE_CHARS, QUEUE_PAGE_SIZE, createQueueEmbed };
