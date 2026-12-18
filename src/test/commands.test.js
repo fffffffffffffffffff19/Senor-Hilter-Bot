@@ -343,7 +343,7 @@ test('play searches and queues a track', async () => {
     const command = loadCommand('music/play.js', {
         '../../main': { lavalink: { getPlayer: () => null, createPlayer: () => player } },
         '../../class/guildTemplate': { guildGet: async () => ({ textChannel: 'music-text' }) },
-        '../../audio/playerPanel': { updateQueuePanel: asyncSpy().fn },
+        '../../panels/playerPanel': { updateQueuePanel: asyncSpy().fn },
         '../../class/logger': {
             createLogger: { error() { }, metric: (...args) => metrics.push(args) },
             fileName: () => 'play.js',
@@ -446,7 +446,7 @@ test('pause pauses playback and updates the guild state', async () => {
     const command = loadCommand('music/pause.js', {
         '../../class/guildTemplate': { guildUpdate: guildUpdate.fn },
         '../../assets/embeds/pausedEmbed': async (paused) => ({ paused }),
-        '../../audio/playerPanel': { sendTemporaryNotice: notice.fn },
+        '../../panels/playerPanel': { sendTemporaryNotice: notice.fn },
         '../../assets/txt/response': { hasPaused: 'Already paused.' },
         '../../func/commandErrorHandler': commandErrorHandler({ player: { paused: false, pause: pause.fn } }),
     });
@@ -467,7 +467,7 @@ test('resume resumes playback and clears the guild paused state', async () => {
     const command = loadCommand('music/resume.js', {
         '../../class/guildTemplate': { guildUpdate: guildUpdate.fn },
         '../../assets/embeds/pausedEmbed': async (paused) => ({ paused }),
-        '../../audio/playerPanel': { sendTemporaryNotice: notice.fn },
+        '../../panels/playerPanel': { sendTemporaryNotice: notice.fn },
         '../../assets/txt/response': { notPaused: 'Not paused.' },
         '../../func/commandErrorHandler': commandErrorHandler({ player: { paused: true, resume: resume.fn } }),
     });
@@ -487,7 +487,7 @@ test('skip skips the current track when the queue has more tracks', async () => 
     const command = loadCommand('music/skip.js', {
         '../../class/guildTemplate': { guildGet: async () => ({ autoplay: false }) },
         '../../assets/txt/response': { noQueueToSkip: 'No queued track.' },
-        '../../audio/playerPanel': { sendTemporaryNotice: notice.fn },
+        '../../panels/playerPanel': { sendTemporaryNotice: notice.fn },
         '../../assets/embeds/songSkipedEmbed': (track) => ({ track }),
         '../../func/commandErrorHandler': commandErrorHandler({
             player: { queue: { tracks: [{}], current: currentTrack }, skip: skip.fn },
@@ -506,7 +506,7 @@ test('skip rejects an empty queue when autoplay is disabled', async () => {
     const command = loadCommand('music/skip.js', {
         '../../class/guildTemplate': { guildGet: async () => ({ autoplay: false }) },
         '../../assets/txt/response': { noQueueToSkip: 'No queued track.' },
-        '../../audio/playerPanel': { sendTemporaryNotice: asyncSpy().fn },
+        '../../panels/playerPanel': { sendTemporaryNotice: asyncSpy().fn },
         '../../assets/embeds/songSkipedEmbed': () => ({}),
         '../../func/commandErrorHandler': commandErrorHandler({
             player: { queue: { tracks: [], current: {} }, skip: skip.fn },
@@ -554,7 +554,7 @@ test('stop resets playback settings, stops the player, and clears the panel', as
     const { interaction } = makeInteraction();
     const command = loadCommand('music/stop.js', {
         '../../class/guildTemplate': { guildUpdate: guildUpdate.fn },
-        '../../audio/playerPanel': { resetPlayerPanel: resetPlayerPanel.fn },
+        '../../panels/playerPanel': { resetPlayerPanel: resetPlayerPanel.fn },
         '../../audio/controls': { stop: stop.fn },
         '../../func/commandErrorHandler': commandErrorHandler({ player: { id: 'player-1' } }),
     });
@@ -578,7 +578,7 @@ test('shuffle shuffles the queue and reports success', async () => {
     const { interaction } = makeInteraction();
     const command = loadCommand('music/shuffle.js', {
         '../../audio/controls': { shuffle: shuffle.fn },
-        '../../audio/playerPanel': { sendTemporaryNotice: notice.fn, updateQueuePanel: updateQueuePanel.fn },
+        '../../panels/playerPanel': { sendTemporaryNotice: notice.fn, updateQueuePanel: updateQueuePanel.fn },
         '../../func/commandErrorHandler': commandErrorHandler({
             player: { id: 'player-1', queue: { tracks: [] } },
         }),
@@ -598,7 +598,7 @@ test('repeat toggles repeat mode and publishes the updated state', async () => {
     const command = loadCommand('music/repeat.js', {
         '../../audio/controls': { toggleRepeat: toggleRepeat.fn },
         '../../assets/embeds/repeatModeEmbed': async (enabled) => ({ enabled }),
-        '../../audio/playerPanel': { sendTemporaryNotice: notice.fn },
+        '../../panels/playerPanel': { sendTemporaryNotice: notice.fn },
         '../../func/commandErrorHandler': commandErrorHandler({ player: {}, guildId: 'guild-1' }),
     });
 
@@ -613,7 +613,7 @@ test('repeat reports when repeat mode cannot be toggled', async () => {
     const command = loadCommand('music/repeat.js', {
         '../../audio/controls': { toggleRepeat: asyncSpy(async () => ({ error: 'No current track.' })).fn },
         '../../assets/embeds/repeatModeEmbed': async () => ({}),
-        '../../audio/playerPanel': { sendTemporaryNotice: asyncSpy().fn },
+        '../../panels/playerPanel': { sendTemporaryNotice: asyncSpy().fn },
         '../../func/commandErrorHandler': commandErrorHandler({ player: {}, guildId: 'guild-1' }),
     });
 
@@ -624,11 +624,13 @@ test('repeat reports when repeat mode cannot be toggled', async () => {
 
 test('autoplay toggles the setting and publishes the updated state', async () => {
     const toggleAutoplay = asyncSpy(async () => ({ enabled: true }));
+    const refreshAutoplayQueue = asyncSpy();
     const notice = asyncSpy();
     const { interaction } = makeInteraction();
     const command = loadCommand('music/autoplay.js', {
         '../../audio/controls': { toggleAutoplay: toggleAutoplay.fn },
-        '../../audio/playerPanel': { sendTemporaryNotice: notice.fn },
+        '../../panels/playerPanel': { sendTemporaryNotice: notice.fn },
+        '../../audio/autoplay': { refreshAutoplayQueue: refreshAutoplayQueue.fn },
         '../../assets/embeds/autoplayEmbed': async (enabled) => ({ enabled }),
         '../../func/commandErrorHandler': commandErrorHandler({ player: {}, guildId: 'guild-1' }),
     });
@@ -636,6 +638,7 @@ test('autoplay toggles the setting and publishes the updated state', async () =>
     await command.execute(interaction);
 
     assert.equal(toggleAutoplay.calls.length, 1);
+    assert.deepEqual(refreshAutoplayQueue.calls[0], [interaction.client, {}, true]);
     assert.equal(notice.calls[0][2].embeds[0].enabled, true);
 });
 
@@ -956,4 +959,245 @@ test('lavalinkManager reports queue and play timing when a track starts', () => 
     assert.ok(started.timing.queueWaitMs >= 20);
     assert.ok(started.timing.playRequestToTrackStartMs >= 10);
     assert.equal(started.timing.source, 'spotify');
+});
+
+test('autoplay buffers a full page behind user tracks and stays unique', async () => {
+    const LavalinkManager = require('../audio/lavalinkManager');
+    const manager = new LavalinkManager(
+        { guilds: { cache: new Map() }, ws: { on() {} } },
+        { password: 'test', host: '127.0.0.1', port: 2333 },
+    );
+    const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
+    const currentTrack = {
+        encoded: 'current-track',
+        info: { title: 'Current track', author: 'Artist', identifier: 'current-track' },
+    };
+    const recommendations = Array.from({ length: 7 }, (_, index) => ({
+        encoded: `autoplay-track-${index + 1}`,
+        info: { title: `Suggested track ${index + 1}`, identifier: `autoplay-track-${index + 1}` },
+    }));
+    const searchResults = [
+        currentTrack,
+        recommendations[0],
+        {
+            encoded: 'duplicate-autoplay-track',
+            info: { title: 'Duplicate suggestion', identifier: 'autoplay-track-1' },
+        },
+        ...recommendations.slice(1),
+    ];
+    const search = asyncSpy(async () => ({ tracks: searchResults }));
+    player.queue.current = currentTrack;
+    player.search = search.fn;
+
+    const autoplay = loadModule(path.resolve(__dirname, '../audio/autoplay.js'), {
+        '../class/guildTemplate': { guildGet: async () => ({ autoplay: true }) },
+        '../class/logger': { createLogger: { error() {} }, fileName: () => 'autoplay.js' },
+        '../panels/playerPanel': { updateQueuePanel: async () => undefined },
+    });
+
+    const [firstRecommendation, concurrentRecommendation] = await Promise.all([
+        autoplay.queueAutoplayRecommendations(player, currentTrack),
+        autoplay.queueAutoplayRecommendations(player, currentTrack),
+    ]);
+    assert.deepEqual(firstRecommendation, recommendations);
+    assert.deepEqual(concurrentRecommendation, recommendations);
+    assert.equal(player.queue.countAutoplayTracks(), 7);
+    assert.deepEqual(player.queue.addAutoplayTracks([{ encoded: 'overflow' }]), []);
+
+    const userTracks = [
+        { encoded: 'user-track-1', info: { title: 'User track 1' } },
+        { encoded: 'user-track-2', info: { title: 'User track 2' } },
+    ];
+    player.queue.add(userTracks);
+
+    assert.deepEqual(await autoplay.queueAutoplayRecommendations(player, currentTrack), []);
+    assert.equal(search.calls.length, 1);
+    assert.deepEqual(player.queue.tracks, [...userTracks, ...recommendations]);
+    assert.ok(recommendations.every((track) => track.queueSource === 'autoplay'));
+
+    player.queue.shuffle();
+    assert.deepEqual(
+        player.queue.tracks.slice(0, userTracks.length).map((track) => track.encoded).sort(),
+        userTracks.map((track) => track.encoded).sort(),
+    );
+    assert.deepEqual(player.queue.tracks.slice(userTracks.length), recommendations);
+    assert.equal(player.queue.removeAutoplay(), 7);
+    assert.deepEqual(
+        player.queue.tracks.map((track) => track.encoded).sort(),
+        userTracks.map((track) => track.encoded).sort(),
+    );
+});
+
+test('autoplay refills its buffer as recommendations start playing', async () => {
+    const LavalinkManager = require('../audio/lavalinkManager');
+    const manager = new LavalinkManager(
+        { guilds: { cache: new Map() }, ws: { on() {} } },
+        { password: 'test', host: '127.0.0.1', port: 2333 },
+    );
+    const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
+    const currentTrack = {
+        encoded: 'current-autoplay-track',
+        info: { title: 'Current autoplay track', identifier: 'current-autoplay-track' },
+        queueSource: 'autoplay',
+    };
+    const queuedTracks = Array.from({ length: 6 }, (_, index) => ({
+        encoded: `queued-autoplay-${index + 1}`,
+        info: { title: `Queued autoplay ${index + 1}`, identifier: `queued-autoplay-${index + 1}` },
+    }));
+    const nextRecommendation = {
+        encoded: 'next-autoplay',
+        info: { title: 'Next autoplay', identifier: 'next-autoplay' },
+    };
+    const search = asyncSpy(async () => ({ tracks: [currentTrack, ...queuedTracks, nextRecommendation] }));
+    player.queue.current = currentTrack;
+    player.queue.addAutoplayTracks(queuedTracks);
+    player.search = search.fn;
+
+    const autoplay = loadModule(path.resolve(__dirname, '../audio/autoplay.js'), {
+        '../class/guildTemplate': { guildGet: async () => ({ autoplay: true }) },
+        '../class/logger': { createLogger: { error() {} }, fileName: () => 'autoplay.js' },
+        '../panels/playerPanel': { updateQueuePanel: async () => undefined },
+    });
+
+    const added = await autoplay.queueAutoplayRecommendations(player, currentTrack);
+
+    assert.deepEqual(added, [nextRecommendation]);
+    assert.equal(player.queue.countAutoplayTracks(), 7);
+    assert.equal(player.queue.tracks.at(-1), nextRecommendation);
+    assert.equal(search.calls.length, 1);
+});
+
+test('clearing autoplay while a search is pending prevents stale recommendations', async () => {
+    const LavalinkManager = require('../audio/lavalinkManager');
+    const manager = new LavalinkManager(
+        { guilds: { cache: new Map() }, ws: { on() {} } },
+        { password: 'test', host: '127.0.0.1', port: 2333 },
+    );
+    const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
+    const currentTrack = {
+        encoded: 'current-track',
+        info: { title: 'Current track', identifier: 'current-track' },
+    };
+    const recommendation = {
+        encoded: 'autoplay-track',
+        info: { title: 'Suggested track', identifier: 'autoplay-track' },
+    };
+    let resolveConfig;
+    let notifyConfigRequested;
+    const configPromise = new Promise((resolve) => {
+        resolveConfig = resolve;
+    });
+    const configRequested = new Promise((resolve) => {
+        notifyConfigRequested = resolve;
+    });
+    player.queue.current = currentTrack;
+    player.search = async () => ({ tracks: [recommendation] });
+
+    const autoplay = loadModule(path.resolve(__dirname, '../audio/autoplay.js'), {
+        '../class/guildTemplate': {
+            guildGet: async () => {
+                notifyConfigRequested();
+                return configPromise;
+            },
+        },
+        '../class/logger': { createLogger: { error() {} }, fileName: () => 'autoplay.js' },
+        '../panels/playerPanel': { updateQueuePanel: async () => undefined },
+    });
+
+    const pendingRecommendations = autoplay.queueAutoplayRecommendations(player, currentTrack);
+    await configRequested;
+    player.queue.removeAutoplay();
+    resolveConfig({ autoplay: true });
+
+    assert.deepEqual(await pendingRecommendations, []);
+    assert.equal(player.queue.countAutoplayTracks(), 0);
+});
+
+test('trackStart prefetches autoplay before synchronizing the queue panel', async () => {
+    const { EventEmitter } = require('node:events');
+    const calls = [];
+    const player = { guildId: 'guild-1', queue: { tracks: [] } };
+    const recommendations = Array.from({ length: 7 }, (_, index) => ({
+        queueSource: 'autoplay',
+        info: { title: `Autoplay ${index + 1}` },
+    }));
+    const lavalink = new EventEmitter();
+    const registerAudioEvents = loadModule(path.resolve(__dirname, '../audio/events.js'), {
+        '../class/guildTemplate': {
+            guildGet: async () => ({ autoplay: true }),
+            guildUpdate: async () => undefined,
+        },
+        '../class/logger': {
+            createLogger: { metric() {}, error() {}, warn() {} },
+            fileName: () => 'events.js',
+        },
+        '../panels/playerPanel': {
+            resetPlayerPanel: async () => undefined,
+            updatePlayerPanel: async (...args) => {
+                calls.push('player');
+                assert.deepEqual(args[4], { refreshQueue: false });
+            },
+            updateQueuePanel: async (_client, _guildId, tracks) => {
+                calls.push('queue');
+                assert.deepEqual(tracks, recommendations);
+            },
+        },
+        './autoplay': {
+            queueAutoplayRecommendations: async () => {
+                calls.push('prefetch');
+                player.queue.tracks.push(...recommendations);
+            },
+        },
+    });
+
+    registerAudioEvents({}, lavalink);
+    await lavalink.listeners('trackStart')[0](player, { info: { title: 'Current track' } });
+
+    assert.deepEqual(calls, ['player', 'prefetch', 'queue']);
+});
+
+test('queueEnd starts a recovered autoplay track without publishing a transient queue update', async () => {
+    const { EventEmitter } = require('node:events');
+    const calls = [];
+    const recommendation = { queueSource: 'autoplay' };
+    const player = {
+        guildId: 'guild-1',
+        playing: false,
+        queue: { current: null, previous: [{ info: { title: 'Previous track' } }], tracks: [] },
+        async play() {
+            calls.push('play');
+            this.queue.current = recommendation;
+            this.playing = true;
+        },
+        async destroy() {
+            calls.push('destroy');
+        },
+    };
+    const lavalink = new EventEmitter();
+    const registerAudioEvents = loadModule(path.resolve(__dirname, '../audio/events.js'), {
+        '../class/guildTemplate': {
+            guildGet: async () => ({ autoplay: true }),
+            guildUpdate: async () => undefined,
+        },
+        '../class/logger': {
+            createLogger: { metric() {}, error() {}, warn() {} },
+            fileName: () => 'events.js',
+        },
+        '../panels/playerPanel': {
+            resetPlayerPanel: async () => calls.push('reset'),
+            updatePlayerPanel: async () => undefined,
+            updateQueuePanel: async () => calls.push('queue'),
+        },
+        './autoplay': {
+            queueAutoplayRecommendations: async () => {
+                calls.push('prefetch');
+                player.queue.tracks.push(recommendation);
+            },
+        },
+    });
+
+    registerAudioEvents({}, lavalink);
+    await lavalink.listeners('queueEnd')[0](player);
+
+    assert.deepEqual(calls, ['prefetch', 'play']);
 });

@@ -1,6 +1,7 @@
 const { guildGet, guildUpdate } = require('../class/guildTemplate');
 const { createLogger, fileName } = require('../class/logger');
-const { resetPlayerPanel, updatePlayerPanel, updateQueuePanel } = require('./playerPanel');
+const { resetPlayerPanel, updatePlayerPanel, updateQueuePanel } = require('../panels/playerPanel');
+const { queueAutoplayRecommendations } = require('./autoplay');
 
 function registerAudioEvents(client, lavalink) {
     lavalink.on('trackStart', async (player, track, timing = {}) => {
@@ -15,48 +16,45 @@ function registerAudioEvents(client, lavalink) {
         }
 
         try {
-            await updatePlayerPanel(client, player.guildId, track, player);
+            await updatePlayerPanel(client, player.guildId, track, player, { refreshQueue: false });
+        } catch (error) {
+            createLogger.error(fileName(__filename), error);
+            return;
+        }
+
+        try {
+            const guildConfig = await guildGet(player.guildId);
+            if (guildConfig?.autoplay) {
+                await queueAutoplayRecommendations(player, track);
+            }
+            await updateQueuePanel(client, player.guildId, player.queue.tracks);
         } catch (error) {
             createLogger.error(fileName(__filename), error);
         }
     });
 
     lavalink.on('queueEnd', async (player) => {
-        let resumedWithAutoplay = false;
+        let resumedWithQueue = false;
 
         try {
             const guildConfig = await guildGet(player.guildId);
             const previousTrack = player.queue.previous.at(-1);
 
-            if (guildConfig?.autoplay) {
-                if (previousTrack) {
-                    try {
-                        const { author, title, identifier } = previousTrack.info;
-                        const search = await player.search(
-                            { query: `${author} similar to ${title}` },
-                            previousTrack.info.requester,
-                        );
-                        const recommendation = search.tracks.find(
-                            (candidate) =>
-                                candidate.info.identifier !== identifier &&
-                                !player.queue.tracks.some(
-                                    (queuedTrack) =>
-                                        queuedTrack.info.identifier === candidate.info.identifier,
-                                ),
-                        );
-
-                        if (recommendation) {
-                            await player.queue.add(recommendation);
-                            await updateQueuePanel(client, player.guildId, player.queue.tracks);
-                            await player.play();
-                            resumedWithAutoplay = true;
-                            return;
-                        }
-                    } catch (error) {
-                        createLogger.error(fileName(__filename), error);
-                    }
+            if (guildConfig?.autoplay && previousTrack) {
+                try {
+                    await queueAutoplayRecommendations(player, previousTrack);
+                } catch (error) {
+                    createLogger.error(fileName(__filename), error);
                 }
+            }
 
+            if (player.queue.current || player.playing || player.queue.tracks.length > 0) {
+                if (!player.queue.current && !player.playing) await player.play();
+                resumedWithQueue = true;
+                return;
+            }
+
+            if (guildConfig?.autoplay) {
                 createLogger.warn(
                     `Autoplay could not find a similar track for guild ${player.guildId}.`,
                 );
@@ -71,7 +69,7 @@ function registerAudioEvents(client, lavalink) {
         } catch (error) {
             createLogger.error(fileName(__filename), error);
         } finally {
-            if (!resumedWithAutoplay) {
+            if (!resumedWithQueue) {
                 try {
                     await player.destroy('queue ended');
                 } catch (error) {

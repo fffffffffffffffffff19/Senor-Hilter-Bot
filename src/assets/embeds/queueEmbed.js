@@ -1,7 +1,6 @@
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } = require('discord.js');
-const { color } = require('../../config');
-
-const QUEUE_PAGE_SIZE = 7;
+const { color } = require('../../../config');
+const { QUEUE_PAGE_SIZE } = require('../../constants/queue');
 const MAX_TRACK_TITLE_CHARS = 40;
 
 function formatDuration(milliseconds, isStream) {
@@ -19,6 +18,8 @@ function formatDuration(milliseconds, isStream) {
 }
 
 function getRequester(track) {
+    if (track?.queueSource === 'autoplay') return '🔃 Autoplay';
+
     const requester = track?.info?.requester || track?.requester;
     if (requester?.id) return `<@${requester.id}>`;
 

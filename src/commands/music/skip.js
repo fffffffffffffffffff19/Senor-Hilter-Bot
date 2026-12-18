@@ -1,7 +1,7 @@
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const { guildGet } = require('../../class/guildTemplate');
 const { noQueueToSkip } = require('../../assets/txt/response');
-const { sendTemporaryNotice } = require('../../audio/playerPanel');
+const { sendTemporaryNotice } = require('../../panels/playerPanel');
 const songSkippedEmbed = require('../../assets/embeds/songSkipedEmbed');
 const commandErrorHandler = require('../../func/commandErrorHandler');
 

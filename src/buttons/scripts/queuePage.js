@@ -1,6 +1,6 @@
 const { MessageFlags } = require('discord.js');
 const { lavalink } = require('../../main');
-const { createQueueEmbed } = require('../../audio/queueEmbed');
+const { createQueueEmbed } = require('../../assets/embeds/queueEmbed');
 
 module.exports = {
     id: 'queuePage',

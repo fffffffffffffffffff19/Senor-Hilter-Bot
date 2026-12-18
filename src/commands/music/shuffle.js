@@ -1,6 +1,6 @@
 const { SlashCommandBuilder } = require('discord.js');
 const { shuffle } = require('../../audio/controls');
-const { sendTemporaryNotice, updateQueuePanel } = require('../../audio/playerPanel');
+const { sendTemporaryNotice, updateQueuePanel } = require('../../panels/playerPanel');
 const commandErrorHandler = require('../../func/commandErrorHandler');
 
 module.exports = {

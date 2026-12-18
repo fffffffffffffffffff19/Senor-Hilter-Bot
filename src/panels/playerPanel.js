@@ -3,8 +3,8 @@ const { createLogger } = require('../class/logger');
 const playerErrorHandler = require('../func/playerErrorHandler');
 const playerEmbed = require('../assets/embeds/playerEmbed');
 const { row1, row2 } = require('../buttons/creating/playerButtons');
-const trackDetails = require('./trackDetails');
-const { createQueueEmbed } = require('./queueEmbed');
+const trackDetails = require('../utils/trackDetails');
+const { createQueueEmbed } = require('../assets/embeds/queueEmbed');
 const queuePanelLocks = new Map();
 
 function isUnknownMessageError(error) {
@@ -76,7 +76,7 @@ async function getPanel(client, guildId) {
     return { ...panel, guildConfig, playerChannel };
 }
 
-async function updatePlayerPanel(client, guildId, track, player) {
+async function updatePlayerPanel(client, guildId, track, player, { refreshQueue = true } = {}) {
     const { webhook, playerMessage, guildConfig } = await getPanel(client, guildId);
     await webhook.editMessage(playerMessage, {
         embeds: [
@@ -88,7 +88,7 @@ async function updatePlayerPanel(client, guildId, track, player) {
             }),
         ],
     });
-    await updateQueuePanel(client, guildId, player?.queue?.tracks || []);
+    if (refreshQueue) await updateQueuePanel(client, guildId, player?.queue?.tracks || []);
 }
 
 async function resetPlayerPanel(client, guildId) {

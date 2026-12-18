@@ -5,7 +5,7 @@ const { guildGet } = require('../../class/guildTemplate');
 const { createLogger, fileName } = require('../../class/logger');
 const { noSongSearch } = require('../../assets/txt/response');
 const commandErrorHandler = require('../../func/commandErrorHandler');
-const { updateQueuePanel } = require('../../audio/playerPanel');
+const { updateQueuePanel } = require('../../panels/playerPanel');
 
 function getSourceType(query, audioFile) {
     if (audioFile) return 'discord_attachment';

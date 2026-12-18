@@ -1,6 +1,7 @@
 const { EventEmitter } = require('node:events');
 const { performance } = require('node:perf_hooks');
 const { Lavalink: DiscordLavalink } = require('discord-lavalink');
+const { MAX_AUTOPLAY_TRACKS } = require('../constants/queue');
 
 const SEARCH_PREFIX = /^(ytsearch|ytmsearch|scsearch|spsearch|dzsearch|amsearch|ymsearch):/i;
 const SPOTIFY_LOCALE_PREFIX = /^(https?:\/\/(?:open\.)?spotify\.com\/)intl-[a-z-]+\//i;
@@ -154,25 +155,70 @@ class Queue {
         this.tracks = [];
         this.current = null;
         this.previous = [];
+        this.autoplayGeneration = 0;
     }
 
     add(tracks) {
-        if (Array.isArray(tracks)) {
-            this.tracks.push(...tracks);
-        } else if (tracks) {
-            this.tracks.push(tracks);
+        const tracksToAdd = (Array.isArray(tracks) ? tracks : [tracks]).filter(Boolean);
+        const userTracks = tracksToAdd.filter((track) => track.queueSource !== 'autoplay');
+        const autoplayTracks = tracksToAdd.filter((track) => track.queueSource === 'autoplay');
+        const autoplayIndex = this.tracks.findIndex((track) => track.queueSource === 'autoplay');
+        this.tracks.splice(autoplayIndex === -1 ? this.tracks.length : autoplayIndex, 0, ...userTracks);
+
+        this.addAutoplayTracks(autoplayTracks);
+    }
+
+    addAutoplay(track) {
+        return this.addAutoplayTracks([track]).length > 0;
+    }
+
+    addAutoplayTracks(tracks) {
+        const tracksToAdd = (Array.isArray(tracks) ? tracks : [tracks]).filter(Boolean);
+        const remainingSlots = Math.max(0, MAX_AUTOPLAY_TRACKS - this.countAutoplayTracks());
+        const addedTracks = [];
+
+        for (const track of tracksToAdd) {
+            if (addedTracks.length >= remainingSlots) break;
+
+            track.queueSource = 'autoplay';
+            this.tracks.push(track);
+            addedTracks.push(track);
         }
+
+        return addedTracks;
+    }
+
+    hasAutoplayTrack() {
+        return this.countAutoplayTracks() > 0;
+    }
+
+    countAutoplayTracks() {
+        return this.tracks.filter((track) => track.queueSource === 'autoplay').length;
+    }
+
+    removeAutoplay() {
+        const remainingTracks = this.tracks.filter((track) => track.queueSource !== 'autoplay');
+        const removedCount = this.tracks.length - remainingTracks.length;
+        this.autoplayGeneration += 1;
+        this.tracks = remainingTracks;
+        return removedCount;
     }
 
     shuffle() {
-        for (let i = this.tracks.length - 1; i > 0; i--) {
+        const autoplayTracks = this.tracks.filter((track) => track.queueSource === 'autoplay');
+        const userTracks = this.tracks.filter((track) => track.queueSource !== 'autoplay');
+
+        for (let i = userTracks.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
-            [this.tracks[i], this.tracks[j]] = [this.tracks[j], this.tracks[i]];
+            [userTracks[i], userTracks[j]] = [userTracks[j], userTracks[i]];
         }
+
+        this.tracks = [...userTracks, ...autoplayTracks];
         return this.tracks;
     }
 
     clear() {
+        this.autoplayGeneration += 1;
         this.tracks = [];
     }
 }
@@ -242,7 +288,11 @@ class Player {
     async play(options = {}) {
         if (options.clientTrack) {
             if (this.queue.current) {
-                this.queue.tracks.unshift(this.queue.current);
+                if (this.queue.current.queueSource === 'autoplay') {
+                    this.queue.addAutoplay(this.queue.current);
+                } else {
+                    this.queue.tracks.unshift(this.queue.current);
+                }
             }
             this.queue.current = options.clientTrack;
             const prevIndex = this.queue.previous.lastIndexOf(options.clientTrack);

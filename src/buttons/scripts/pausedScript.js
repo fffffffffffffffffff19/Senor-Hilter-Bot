@@ -1,7 +1,7 @@
 const { guildUpdate } = require('../../class/guildTemplate');
 const { togglePause } = require('../../audio/controls');
 const pausedEmbed = require('../../assets/embeds/pausedEmbed');
-const { sendTemporaryNotice } = require('../../audio/playerPanel');
+const { sendTemporaryNotice } = require('../../panels/playerPanel');
 const commandErrorHandler = require('../../func/commandErrorHandler');
 
 module.exports = {

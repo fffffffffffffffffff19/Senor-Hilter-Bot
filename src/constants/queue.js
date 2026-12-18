@@ -1,0 +1,6 @@
+const QUEUE_PAGE_SIZE = 7;
+
+module.exports = {
+    QUEUE_PAGE_SIZE,
+    MAX_AUTOPLAY_TRACKS: QUEUE_PAGE_SIZE,
+};

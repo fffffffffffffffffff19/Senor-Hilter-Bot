@@ -1,5 +1,5 @@
 const { shuffle } = require('../../audio/controls');
-const { sendTemporaryNotice } = require('../../audio/playerPanel');
+const { sendTemporaryNotice } = require('../../panels/playerPanel');
 const commandErrorHandler = require('../../func/commandErrorHandler');
 
 module.exports = {

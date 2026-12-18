@@ -16,7 +16,7 @@ function asyncSpy(implementation = async () => undefined) {
 }
 
 function loadPlayerPanel(config, queueMessage) {
-    const modulePath = path.resolve(__dirname, '../audio/playerPanel.js');
+    const modulePath = path.resolve(__dirname, '../panels/playerPanel.js');
     const resolveFromModule = createRequire(modulePath);
     const webhook = {
         send: asyncSpy(),
@@ -41,7 +41,7 @@ function loadPlayerPanel(config, queueMessage) {
             ['../func/playerErrorHandler', async () => ({ webhook, playerMessage: { id: 'player-message' } })],
             ['../assets/embeds/playerEmbed', () => ({})],
             ['../buttons/creating/playerButtons', { row1: {}, row2: {} }],
-            ['./trackDetails', () => ({})],
+            ['../utils/trackDetails', () => ({})],
         ].map(([request, exports]) => [resolveFromModule.resolve(request), exports]),
     );
     const originalLoad = Module._load;

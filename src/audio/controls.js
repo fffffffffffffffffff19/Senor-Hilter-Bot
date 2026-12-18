@@ -29,6 +29,7 @@ async function toggleAutoplay(player, guildId) {
     const enabled = !guildConfig.autoplay;
     if (enabled && player.repeatMode !== 'off') await player.setRepeatMode('off');
     await guildUpdate({ guildId, autoplay: enabled, repeatMode: false });
+    if (!enabled) player.queue.removeAutoplay();
     return { enabled };
 }
 

@@ -1,6 +1,6 @@
 const { SlashCommandBuilder } = require('discord.js');
 const { guildUpdate } = require('../../class/guildTemplate');
-const { resetPlayerPanel } = require('../../audio/playerPanel');
+const { resetPlayerPanel } = require('../../panels/playerPanel');
 const { stop } = require('../../audio/controls');
 const commandErrorHandler = require('../../func/commandErrorHandler');
 

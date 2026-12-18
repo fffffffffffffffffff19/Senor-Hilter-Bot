@@ -1,5 +1,5 @@
 const { EmbedBuilder } = require('discord.js');
-const trackDetails = require('../../audio/trackDetails');
+const trackDetails = require('../../utils/trackDetails');
 
 module.exports = (track) => {
     const details = trackDetails(track);

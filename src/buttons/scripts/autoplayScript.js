@@ -1,6 +1,7 @@
 const { MessageFlags } = require('discord.js');
 const { toggleAutoplay } = require('../../audio/controls');
-const { sendTemporaryNotice } = require('../../audio/playerPanel');
+const { sendTemporaryNotice } = require('../../panels/playerPanel');
+const { refreshAutoplayQueue } = require('../../audio/autoplay');
 const autoplayEmbed = require('../../assets/embeds/autoplayEmbed');
 const commandErrorHandler = require('../../func/commandErrorHandler');
 
@@ -16,6 +17,7 @@ module.exports = {
         }
 
         await interaction.deferUpdate();
+        await refreshAutoplayQueue(interaction.client, player, result.enabled);
         await sendTemporaryNotice(interaction.client, guildId, {
             embeds: [await autoplayEmbed(result.enabled)],
         });

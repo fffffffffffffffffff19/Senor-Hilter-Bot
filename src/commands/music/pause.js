@@ -1,6 +1,6 @@
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const { guildUpdate } = require('../../class/guildTemplate');
-const { sendTemporaryNotice } = require('../../audio/playerPanel');
+const { sendTemporaryNotice } = require('../../panels/playerPanel');
 const { hasPaused } = require('../../assets/txt/response');
 const pausedEmbed = require('../../assets/embeds/pausedEmbed');
 const commandErrorHandler = require('../../func/commandErrorHandler');

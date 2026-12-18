@@ -1,6 +1,6 @@
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const { toggleRepeat } = require('../../audio/controls');
-const { sendTemporaryNotice } = require('../../audio/playerPanel');
+const { sendTemporaryNotice } = require('../../panels/playerPanel');
 const repeatModeEmbed = require('../../assets/embeds/repeatModeEmbed');
 const commandErrorHandler = require('../../func/commandErrorHandler');
 

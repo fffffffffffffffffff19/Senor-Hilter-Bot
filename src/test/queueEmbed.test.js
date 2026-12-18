@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { MAX_TRACK_TITLE_CHARS, QUEUE_PAGE_SIZE, createQueueEmbed } = require('../audio/queueEmbed');
+const { MAX_TRACK_TITLE_CHARS, QUEUE_PAGE_SIZE, createQueueEmbed } = require('../assets/embeds/queueEmbed');
 
 test('queue pages show track duration and requester', () => {
     const tracks = [
@@ -30,6 +30,37 @@ test('queue pages show track duration and requester', () => {
     assert.match(description, /1h 02m 03s/);
     assert.match(description, /AO VIVO/);
     assert.match(description, /\[A track\]\(https:\/\/example\.com\/track\)/);
+});
+
+test('autoplay recommendations are labeled as Autoplay instead of inheriting a requester', () => {
+    const payload = createQueueEmbed(
+        [
+            {
+                queueSource: 'autoplay',
+                info: {
+                    title: 'Suggested track',
+                    requester: { id: 'previous-requester' },
+                },
+            },
+        ],
+        'guild-1',
+    );
+    const description = payload.embeds[0].toJSON().description;
+
+    assert.match(description, /Autoplay/);
+    assert.doesNotMatch(description, /previous-requester/);
+});
+
+test('seven autoplay recommendations fit on a single page', () => {
+    const tracks = Array.from({ length: QUEUE_PAGE_SIZE }, (_, index) => ({
+        queueSource: 'autoplay',
+        info: { title: `Autoplay track ${index + 1}` },
+    }));
+    const payload = createQueueEmbed(tracks, 'guild-1');
+    const embed = payload.embeds[0].toJSON();
+
+    assert.match(embed.footer.text, /Página 1\/1/);
+    assert.equal(embed.description.match(/👤 🔃 Autoplay/g).length, QUEUE_PAGE_SIZE);
 });
 
 test('queue pagination shows each track once and clamps stale page requests', () => {
