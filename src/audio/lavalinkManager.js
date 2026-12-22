@@ -2,6 +2,7 @@ const { EventEmitter } = require('node:events');
 const { performance } = require('node:perf_hooks');
 const { Lavalink: DiscordLavalink } = require('discord-lavalink');
 const { MAX_AUTOPLAY_TRACKS } = require('../constants/queue');
+const { filterTextSearchTracks } = require('../utils/musicSearch');
 
 const SEARCH_PREFIX = /^(ytsearch|ytmsearch|scsearch|spsearch|dzsearch|amsearch|ymsearch):/i;
 const SPOTIFY_LOCALE_PREFIX = /^(https?:\/\/(?:open\.)?spotify\.com\/)intl-[a-z-]+\//i;
@@ -103,8 +104,8 @@ async function loadTracks(backend, query) {
         return backend.loadTracks(query);
     }
 
-    const result = await backend.tracks(query, 'ytsearch');
-    return isEmptyResult(result) ? backend.tracks(query, 'ytmsearch') : result;
+    const result = await backend.tracks(query, 'ytmsearch');
+    return isEmptyResult(result) ? backend.tracks(query, 'ytsearch') : result;
 }
 
 function getTracks(result, query) {
@@ -249,8 +250,9 @@ class Player {
         const result = await loadTracks(this.manager.backend, normalizedQuery);
         const parsedResult = getTracks(result, normalizedQuery);
         const tracks = parsedResult.tracks.map((track) => normalizeTrack(track, requester)).filter(Boolean);
+        const searchTracks = isUrl(normalizedQuery) ? tracks : filterTextSearchTracks(tracks, normalizedQuery);
         if (parsedResult.playlist) cacheSpotifyPlaylist(this.manager, cacheKey, tracks);
-        return { playlist: parsedResult.playlist, tracks, cacheHit: false };
+        return { playlist: parsedResult.playlist, tracks: searchTracks, cacheHit: false };
     }
 
     async connect() {

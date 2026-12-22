@@ -926,7 +926,7 @@ test('lavalinkManager loads every supported direct URL without turning service e
     );
 });
 
-test('lavalinkManager falls back from an empty YouTube search and propagates Lavalink errors', async () => {
+test('lavalinkManager prefers YouTube Music text search and falls back when it is empty', async () => {
     const LavalinkManager = require('../audio/lavalinkManager');
     const manager = new LavalinkManager(
         { guilds: { cache: new Map() }, ws: { on() { } } },
@@ -935,14 +935,14 @@ test('lavalinkManager falls back from an empty YouTube search and propagates Lav
     const searches = [];
     manager.backend.tracks = async (query, source) => {
         searches.push(source);
-        return source === 'ytsearch'
+        return source === 'ytmsearch'
             ? { loadType: 'search', data: [] }
             : { loadType: 'search', data: [{ encoded: 'encoded-track', info: { title: query } }] };
     };
 
     const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
     const result = await player.search({ query: '  artist - song  ' });
-    assert.deepEqual(searches, ['ytsearch', 'ytmsearch']);
+    assert.deepEqual(searches, ['ytmsearch', 'ytsearch']);
     assert.equal(result.tracks[0].info.title, 'artist - song');
 
     manager.backend.tracks = async () => ({
@@ -950,6 +950,52 @@ test('lavalinkManager falls back from an empty YouTube search and propagates Lav
         data: { message: 'Search service unavailable.' },
     });
     await assert.rejects(player.search({ query: 'another song' }), /Search service unavailable/);
+});
+
+test('lavalinkManager filters labeled variants from text searches but leaves direct links alone', async () => {
+    const LavalinkManager = require('../audio/lavalinkManager');
+    const manager = new LavalinkManager(
+        { guilds: { cache: new Map() }, ws: { on() {} } },
+        { password: 'test', host: '127.0.0.1', port: 2333 },
+    );
+    const textSearches = [];
+    manager.backend.tracks = async (query, source) => {
+        textSearches.push({ query, source });
+        if (query === 'Only variants') {
+            return {
+                loadType: 'search',
+                data: [{ encoded: 'acoustic-only', info: { title: 'Crawling (Acoustic Rehearsal)' } }],
+            };
+        }
+        return {
+            loadType: 'search',
+            data: [
+                { encoded: 'acoustic', info: { title: 'Crawling (Acoustic Rehearsal)' } },
+                { encoded: 'medley', info: { title: 'Points of Authority / 99 Problems / One Step Closer' } },
+                { encoded: 'song', info: { title: 'In the End' } },
+            ],
+        };
+    };
+    manager.backend.loadTracks = async (query) => ({
+        loadType: 'track',
+        data: { encoded: 'linked-track', info: { title: 'Crawling Remix', uri: query } },
+    });
+
+    const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
+    const textResult = await player.search({ query: 'Crawling' });
+    const noValidTextResult = await player.search({ query: 'Only variants' });
+    const linkedResult = await player.search({ query: 'https://www.youtube.com/watch?v=linked-track' });
+    const explicitVersionResult = await player.search({ query: 'Crawling remix' });
+
+    assert.deepEqual(textSearches[0], { query: 'Crawling', source: 'ytmsearch' });
+    assert.deepEqual(textResult.tracks.map((track) => track.info.title), ['In the End']);
+    assert.deepEqual(noValidTextResult.tracks, []);
+    assert.equal(linkedResult.tracks[0].info.title, 'Crawling Remix');
+    assert.deepEqual(explicitVersionResult.tracks.map((track) => track.info.title), [
+        'Crawling (Acoustic Rehearsal)',
+        'Points of Authority / 99 Problems / One Step Closer',
+        'In the End',
+    ]);
 });
 
 test('lavalinkManager reports queue and play timing when a track starts', () => {
@@ -996,7 +1042,13 @@ test('autoplay buffers a full page behind user tracks and stays unique', async (
     const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
     const currentTrack = {
         encoded: 'current-track',
-        info: { title: 'Current track', author: 'Artist', identifier: 'current-track' },
+        info: {
+            title: 'Current track',
+            author: 'Artist',
+            identifier: 'current-track',
+            uri: 'https://www.youtube.com/watch?v=current-track',
+            sourceName: 'youtube',
+        },
     };
     const recommendations = Array.from({ length: 7 }, (_, index) => ({
         encoded: `autoplay-track-${index + 1}`,
@@ -1005,6 +1057,14 @@ test('autoplay buffers a full page behind user tracks and stays unique', async (
     const searchResults = [
         currentTrack,
         recommendations[0],
+        {
+            encoded: 'acoustic-version',
+            info: { title: 'Current track (Acoustic Rehearsal)', identifier: 'acoustic-version' },
+        },
+        {
+            encoded: 'medley',
+            info: { title: 'Points of Authority / 99 Problems / One Step Closer', identifier: 'medley' },
+        },
         {
             encoded: 'duplicate-autoplay-track',
             info: { title: 'Duplicate suggestion', identifier: 'autoplay-track-1' },
@@ -1028,6 +1088,10 @@ test('autoplay buffers a full page behind user tracks and stays unique', async (
     assert.deepEqual(firstRecommendation, recommendations);
     assert.deepEqual(concurrentRecommendation, recommendations);
     assert.equal(player.queue.countAutoplayTracks(), 7);
+    assert.equal(
+        search.calls[0][0].query,
+        'https://www.youtube.com/watch?v=current-track&list=RDcurrent-track',
+    );
     assert.deepEqual(player.queue.addAutoplayTracks([{ encoded: 'overflow' }]), []);
 
     const userTracks = [
@@ -1054,6 +1118,59 @@ test('autoplay buffers a full page behind user tracks and stays unique', async (
     );
 });
 
+test('autoplay seeds a YouTube radio mix for tracks without a YouTube URL', async () => {
+    const LavalinkManager = require('../audio/lavalinkManager');
+    const manager = new LavalinkManager(
+        { guilds: { cache: new Map() }, ws: { on() {} } },
+        { password: 'test', host: '127.0.0.1', port: 2333 },
+    );
+    const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
+    const sourceTrack = {
+        encoded: 'spotify-track',
+        info: {
+            title: 'Crawling',
+            author: 'Linkin Park',
+            identifier: 'spotify-track',
+            sourceName: 'spotify',
+        },
+    };
+    const seedTrack = {
+        encoded: 'youtube-seed',
+        info: {
+            title: 'Crawling',
+            author: 'Linkin Park',
+            identifier: 'youtube-seed',
+            uri: 'https://www.youtube.com/watch?v=youtube-seed',
+            sourceName: 'youtube',
+        },
+    };
+    const recommendations = [
+        { info: { title: 'Crawling (Remix)', identifier: 'remix' } },
+        { info: { title: 'In the End', identifier: 'recommendation-1' } },
+        { info: { title: 'Numb', identifier: 'recommendation-2' } },
+    ];
+    const searches = [];
+    player.queue.current = sourceTrack;
+    player.search = asyncSpy(async ({ query }) => {
+        searches.push(query);
+        return query.startsWith('ytmsearch:') ? { tracks: [seedTrack] } : { tracks: [seedTrack, ...recommendations] };
+    }).fn;
+
+    const autoplay = loadModule(path.resolve(__dirname, '../audio/autoplay.js'), {
+        '../class/guildTemplate': { guildGet: async () => ({ autoplay: true }) },
+        '../class/logger': { createLogger: { error() {} }, fileName: () => 'autoplay.js' },
+        '../panels/playerPanel': { updateQueuePanel: async () => undefined },
+    });
+
+    const added = await autoplay.queueAutoplayRecommendations(player, sourceTrack);
+
+    assert.deepEqual(searches, [
+        'ytmsearch:Linkin Park - Crawling',
+        'https://www.youtube.com/watch?v=youtube-seed&list=RDyoutube-seed',
+    ]);
+    assert.deepEqual(added, recommendations.slice(1));
+});
+
 test('autoplay refills its buffer as recommendations start playing', async () => {
     const LavalinkManager = require('../audio/lavalinkManager');
     const manager = new LavalinkManager(
@@ -1063,7 +1180,12 @@ test('autoplay refills its buffer as recommendations start playing', async () =>
     const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
     const currentTrack = {
         encoded: 'current-autoplay-track',
-        info: { title: 'Current autoplay track', identifier: 'current-autoplay-track' },
+        info: {
+            title: 'Current autoplay track',
+            identifier: 'current-autoplay-track',
+            uri: 'https://www.youtube.com/watch?v=current-autoplay-track',
+            sourceName: 'youtube',
+        },
         queueSource: 'autoplay',
     };
     const queuedTracks = Array.from({ length: 6 }, (_, index) => ({
@@ -1102,7 +1224,12 @@ test('clearing autoplay while a search is pending prevents stale recommendations
     const player = manager.createPlayer({ guildId: 'guild-test', voiceChannelId: 'vc-test' });
     const currentTrack = {
         encoded: 'current-track',
-        info: { title: 'Current track', identifier: 'current-track' },
+        info: {
+            title: 'Current track',
+            identifier: 'current-track',
+            uri: 'https://www.youtube.com/watch?v=current-track',
+            sourceName: 'youtube',
+        },
     };
     const recommendation = {
         encoded: 'autoplay-track',
