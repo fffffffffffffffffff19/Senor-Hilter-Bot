@@ -591,6 +591,32 @@ test('shuffle shuffles the queue and reports success', async () => {
     assert.equal(notice.calls[0][2].content, 'Queue shuffled.');
 });
 
+test('shuffle button refreshes the queue list after shuffling', async () => {
+    const calls = [];
+    const tracks = [{ info: { title: 'Shuffled track' } }];
+    const player = { queue: { tracks } };
+    const shuffle = asyncSpy(async () => calls.push('shuffle'));
+    const updateQueuePanel = asyncSpy(async () => calls.push('queue'));
+    const { interaction } = makeInteraction({
+        async deferUpdate() {
+            calls.push('defer');
+        },
+    });
+    const script = loadModule(path.resolve(__dirname, '../buttons/scripts/shuffleScript.js'), {
+        '../../audio/controls': { shuffle: shuffle.fn },
+        '../../panels/playerPanel': {
+            sendTemporaryNotice: asyncSpy().fn,
+            updateQueuePanel: updateQueuePanel.fn,
+        },
+        '../../func/commandErrorHandler': commandErrorHandler({ player }),
+    });
+
+    await script.execute(interaction);
+
+    assert.deepEqual(calls, ['shuffle', 'defer', 'queue']);
+    assert.deepEqual(updateQueuePanel.calls[0], [interaction.client, 'guild-1', tracks]);
+});
+
 test('repeat toggles repeat mode and publishes the updated state', async () => {
     const toggleRepeat = asyncSpy(async () => ({ enabled: true }));
     const notice = asyncSpy();

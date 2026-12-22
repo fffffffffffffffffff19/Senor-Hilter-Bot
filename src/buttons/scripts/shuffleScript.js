@@ -1,5 +1,5 @@
 const { shuffle } = require('../../audio/controls');
-const { sendTemporaryNotice } = require('../../panels/playerPanel');
+const { sendTemporaryNotice, updateQueuePanel } = require('../../panels/playerPanel');
 const commandErrorHandler = require('../../func/commandErrorHandler');
 
 module.exports = {
@@ -10,6 +10,7 @@ module.exports = {
 
         await shuffle(player);
         await interaction.deferUpdate();
+        await updateQueuePanel(interaction.client, interaction.guildId, player.queue.tracks);
         await sendTemporaryNotice(interaction.client, interaction.guildId, {
             content: 'Queue shuffled.',
         });
