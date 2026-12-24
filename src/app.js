@@ -6,6 +6,7 @@ const { findHandlers } = require('./class/fileExplorer');
 const { createLogger, fileName } = require('./class/logger');
 const database = require('./database/sequelize');
 const guildConfigDatabase = require('./database/models/guildConfig');
+const botConfigDatabase = require('./database/models/botConfig');
 const registerAudioEvents = require('./audio/events');
 
 async function start() {
@@ -18,6 +19,7 @@ async function start() {
 
     await database.authenticate();
     await guildConfigDatabase.sync();
+    await botConfigDatabase.sync();
     const queryInterface = database.getQueryInterface();
     const tableName = guildConfigDatabase.getTableName();
     const columns = await queryInterface.describeTable(tableName);

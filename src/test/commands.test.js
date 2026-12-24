@@ -229,6 +229,7 @@ test('waits for the configured Lavalink node before initializing its WebSocket',
         '../../assets/txt/botStatus.js': () => 'status',
         '../../../config.js': { clientPresence: 'test', clientStatus: 'online' },
         '../../audio/waitForLavalink': waitForLavalink.fn,
+        '../../class/botConfig': { load: async () => ({}) },
     });
 
     console.log = () => undefined;
@@ -691,12 +692,44 @@ for (const commandName of ['sending', 'response']) {
     });
 }
 
+test('setup rejects members who are not the bot owner', async () => {
+    const { interaction, calls } = makeInteraction({
+        user: { id: 'member-1' },
+        client: {
+            application: { owner: { id: 'owner-1' }, fetch: async () => undefined },
+        },
+    });
+    const command = loadCommand('admin/setup.js', {
+        '../../../config': {},
+        '../../class/botConfig': { set: async () => undefined },
+        '../../class/guildTemplate': {},
+        '../../class/webhookManager': {},
+        '../../buttons/creating/playerButtons': {},
+        '../../assets/embeds/playerEmbed': () => ({}),
+    });
+
+    await command.execute(interaction);
+
+    assert.match(calls.editReply[0].content, /Only the bot owner/);
+});
+
 test('setup reuses an existing configured music channel', async () => {
     const channel = { id: 'music-text' };
     const { interaction, calls } = makeInteraction({
+        user: { id: 'owner-1' },
+        client: {
+            application: { owner: { id: 'owner-1' }, fetch: async () => undefined },
+            user: { setUsername: async () => undefined },
+        },
         guild: {
             id: 'guild-1',
             channels: { cache: { get: (channelId) => (channelId === channel.id ? channel : undefined) } },
+        },
+        options: {
+            getSubcommand: () => 'channel',
+            getString: () => null,
+            getAttachment: () => null,
+            getChannel: () => null,
         },
     });
     const command = loadCommand('admin/setup.js', {
@@ -707,6 +740,7 @@ test('setup reuses an existing configured music channel', async () => {
             guildUpdate: asyncSpy().fn,
         },
         '../../../config': { clientUsername: 'TestBot' },
+        '../../class/botConfig': { set: async () => undefined },
         '../../class/webhookManager': {
             createWebhook: asyncSpy().fn,
             fetchWebhook: async () => true,
